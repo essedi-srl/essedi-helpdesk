@@ -103,6 +103,13 @@ il codice di Helpdesk resta intatto e aggiornabile.
   propone ai clienti un elenco fisso con Priorità e scadenze SLA: il server blocca già il
   filtro su quei campi, ma il cliente vedrebbe la voce e poi un errore. Per i tecnici
   l'elenco non cambia.
+- **Link nelle mail di notifica** (`essedi_helpdesk/notifiche.py`, `doc_events` su
+  Notification Log): le mail di menzione e di assegnazione le manda Frappe, con un pulsante
+  verso la scheda del documento nell'area tecnica di Frappe (`/desk/hd-ticket/...`). Per le
+  notifiche su un ticket che non hanno già un link, l'app mette quello della pagina del
+  ticket in Helpdesk (`/helpdesk/tickets/<numero>`). La campanella di Helpdesk non usa
+  questo campo e non cambia. Oggetto e testo della mail si traducono con record
+  Translation (vedi Configurazione richiesta).
 
 ## Configurazione richiesta
 
@@ -134,6 +141,14 @@ il codice di Helpdesk resta intatto e aggiornabile.
 
   Il nome mostrato da Frappe è in Impostazioni di sistema (`app_name`), il logo in
   Impostazioni del sito web.
+
+  Allo stesso modo si traducono le frasi di Frappe che restano in inglese: recupero della
+  password, pagina della nuova password, mail di reimpostazione e di nuovo account. Ai
+  clienti si dà del Lei; i pulsanti restano nella forma breve ("Accedi", "Registrati").
+- **Mail di notifica ai tecnici** (record Translation, lingua `it`): l'oggetto delle mail
+  di assegnazione e di menzione è una frase di Frappe con il tipo di documento, che per i
+  ticket sarebbe "HD Ticket". Si traducono le frasi intere senza il tipo, per esempio
+  `{0} assigned a new task {1} {2} to you` → `Ti è stato assegnato il ticket: {2}`.
 - **Registrazione dei clienti**: si apre togliendo `disable_signup` in Impostazioni del sito
   web; il ruolo dato a chi si registra è `default_role` in Impostazioni del portale (per
   Helpdesk: `HD Customer`). Il modulo con i dati aziendali è dell'app (vedi sopra). Frappe

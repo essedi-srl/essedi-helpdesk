@@ -297,6 +297,9 @@
     [/^in (a few seconds|a minute|an hour|a day|a month|a year)$/, function (m, a) { return "tra " + UNO[a]; }],
     [/^in (\d+) (seconds?|minutes?|hours?|days?|months?|years?)$/, function (m, n, u) { return "tra " + unita(n, u); }],
     [/^(.*\S) in (a few seconds|a minute|an hour|a day|a month|a year)$/, function (m, p, a) { return p + " tra " + UNO[a]; }],
+    // Tempo trascorso dopo un'etichetta già tradotta, es. scheda contatto "Ultimo accesso 6 days ago"
+    [/^(.*\S) (a few seconds|a minute|an hour|a day|a month|a year) ago$/, function (m, p, a) { return p + " " + UNO[a] + " fa"; }],
+    [/^(.*\S) (\d+) (seconds?|minutes?|hours?|days?|months?|years?) ago$/, function (m, p, n, u) { return p + " " + unita(n, u) + " fa"; }],
     [/^(\d+) days? (\d+)h$/, function (m, d, h) { return d + (d === "1" ? " giorno " : " giorni ") + h + "h"; }],
     [/^Due in (.+)$/, function (m, d) { return "Scade tra " + durata(d); }],
     [/^Overdue by (.+)$/, function (m, d) { return "In ritardo di " + durata(d); }],
