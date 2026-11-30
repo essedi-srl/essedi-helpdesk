@@ -19,6 +19,9 @@ override_whitelisted_methods = {
 	"frappe.core.doctype.user.user.sign_up": "essedi_helpdesk.registrazione.sign_up",
 }
 
+# Mail di menzione e assegnazione: il pulsante apre il ticket in Helpdesk, non la scheda di Frappe
+doc_events = {"Notification Log": {"before_insert": "essedi_helpdesk.notifiche.link_al_ticket"}}
+
 # Interruttore "Mostra la base di conoscenza ai clienti" in Impostazioni Helpdesk
 after_install = "essedi_helpdesk.setup.crea_campi"
 after_migrate = ["essedi_helpdesk.setup.crea_campi"]
