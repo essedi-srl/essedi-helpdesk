@@ -519,7 +519,7 @@
       "Se il problema si è ripresentato, apra un nuovo ticket citando il numero " + numero + ". "));
     var link = document.createElement("a");
     link.href = "/helpdesk/my-tickets/new";
-    link.textContent = "Apri un nuovo ticket";
+    link.textContent = "Nuovo ticket";
     box.appendChild(link);
     colonna.appendChild(box);
   }
