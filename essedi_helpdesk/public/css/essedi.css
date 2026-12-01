@@ -132,3 +132,47 @@ img[alt="Brand Logo"] {
   white-space: nowrap;
 }
 .essedi-allega:hover { background: var(--surface-gray-3, #ededed); }
+
+/* Portale clienti: ticket chiuso, al posto del campo di risposta (essedi-portale.js) */
+.essedi-ticket-chiuso {
+  margin: 16px 24px 24px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--outline-gray-2, #e2e2e2);
+  background: var(--surface-gray-1, #f8f8f8);
+  color: var(--ink-gray-8, #383838);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.essedi-ticket-chiuso a { font-weight: 600; text-decoration: underline; }
+
+/* Anteprima di un allegato: pulsante "Scarica" accanto alla chiusura (essedi-portale.js) */
+.essedi-scarica {
+  margin-right: 8px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--ink-gray-8, #383838);
+  border: 1px solid var(--outline-gray-2, #e2e2e2);
+  white-space: nowrap;
+}
+.essedi-scarica:hover { background: var(--surface-gray-3, #ededed); }
+
+/*
+ * Telefono: l'intestazione della pagina del ticket è larga quanto lo schermo ma parte dopo
+ * il pulsante del menu, così il pulsante "Chiudi" esce di qualche pixel a destra.
+ */
+@media (max-width: 767px) {
+  div.border-b.h-12 > header.w-full {
+    width: auto;
+    flex: 1 1 0%;
+    min-width: 0;
+  }
+}
+
+/*
+ * Primo caricamento: la pagina resta nascosta finché gli script Essedi non hanno applicato
+ * testi italiani e aiuti, così non si vedono per un attimo voci inglesi o la base di
+ * conoscenza spenta. La classe la mette style.py e la tolgono gli script (o un timer).
+ */
+html.essedi-attesa body { opacity: 0 !important; }

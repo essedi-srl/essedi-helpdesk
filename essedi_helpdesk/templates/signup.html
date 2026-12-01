@@ -31,7 +31,7 @@
 		</div>
 		<div class="form-group flex flex-col items-start gap-1.5 mb-0">
 			<label class="text-base text-ink-gray-5 w-full mb-0" for="signup_telefono">Telefono</label>
-			<input type="tel" id="signup_telefono" class="form-control" placeholder="Numero a cui richiamarti"
+			<input type="text" inputmode="tel" id="signup_telefono" class="form-control" placeholder="Numero a cui richiamarla"
 				required maxlength="40" autocomplete="tel">
 			<p class="field-error text-base text-ink-red-8 mb-0"></p>
 		</div>
@@ -58,28 +58,68 @@
 		var SIGN_UP = "frappe.core.doctype.user.user.sign_up";
 		var chiamataOriginale = window.login.call;
 
+		var TELEFONO = /^[0-9+ ()\/.-]{6,40}$/;
+		var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+		var PARTITA_IVA = /^[A-Za-z0-9 ]{0,20}$/;
+
 		function valore(id) {
 			var el = document.getElementById(id);
 			return el ? el.value.trim() : "";
 		}
 
+		function pulisci(id) {
+			var gruppo = document.getElementById(id).closest(".form-group");
+			gruppo.classList.remove("invalid");
+			gruppo.querySelector(".field-error").textContent = "";
+		}
+
+		// Tutti gli errori insieme: Frappe controlla prima email e nome, uno alla volta, e poi
+		// la chiamata controllava azienda e telefono. Questo controllo parte prima di quello di
+		// Frappe (fase di cattura) e lo ferma se qualcosa manca.
+		var CONTROLLI = [
+			["signup_fullname", function (v) { return v; }, "Indichi nome e cognome."],
+			["signup_email", function (v) { return EMAIL.test(v); }, "Indichi un indirizzo email valido."],
+			["signup_azienda", function (v) { return v; }, "Indichi l'azienda per cui chiede assistenza."],
+			["signup_telefono", function (v) { return TELEFONO.test(v); }, "Indichi un numero di telefono valido."],
+			["signup_partita_iva", function (v) { return PARTITA_IVA.test(v); }, "La partita IVA può contenere solo lettere e numeri."]
+		];
+		var modulo = document.querySelector(".form-signup");
+		modulo.addEventListener("submit", function (e) {
+			var errori = 0;
+			CONTROLLI.forEach(function (c) {
+				pulisci(c[0]);
+				if (!c[1](valore(c[0]))) {
+					window.login.show_field_error(c[0], c[2]);
+					errori++;
+				}
+			});
+			if (errori) {
+				e.preventDefault();
+				e.stopImmediatePropagation();
+			}
+		}, true);
+		modulo.addEventListener("input", function (e) {
+			if (e.target && e.target.id) pulisci(e.target.id);
+		});
+
 		window.login.call = function (args) {
 			if (args && args.cmd === SIGN_UP) {
-				var azienda = valore("signup_azienda");
-				var telefono = valore("signup_telefono");
-				if (!azienda) {
-					window.login.show_field_error("signup_azienda", "Indica l'azienda per cui chiedi assistenza.");
-					return;
-				}
-				if (!/^[0-9+ ()\/.-]{6,40}$/.test(telefono)) {
-					window.login.show_field_error("signup_telefono", "Indica un numero di telefono valido.");
-					return;
-				}
-				args.azienda = azienda;
-				args.telefono = telefono;
+				args.azienda = valore("signup_azienda");
+				args.telefono = valore("signup_telefono");
 				args.partita_iva = valore("signup_partita_iva");
 			}
 			return chiamataOriginale.apply(this, arguments);
+		};
+
+		// Dopo la registrazione Frappe scrive "Successo" sul pulsante: meglio dire cosa è successo
+		var bannerOriginale = window.login.show_success_banner;
+		window.login.show_success_banner = function () {
+			var esito = bannerOriginale.apply(this, arguments);
+			if (location.hash === "#signup") {
+				var pulsante = document.querySelector(".form-signup .btn-signup");
+				if (pulsante) pulsante.textContent = "Registrazione inviata";
+			}
+			return esito;
 		};
 	});
 </script>
