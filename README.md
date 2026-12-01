@@ -71,7 +71,23 @@ il codice di Helpdesk resta intatto e aggiornabile.
   - se in Impostazioni Helpdesk «Mostra la base di conoscenza ai clienti» è spento, nel
     portale clienti nasconde la voce di menu Base di conoscenza e gli articoli suggeriti, e
     le pagine pubbliche degli articoli (`/helpdesk/kb-public`) rimandano ai ticket. Per i
-    tecnici non cambia nulla.
+    tecnici non cambia nulla;
+  - nella pagina del ticket del cliente legge da `essedi_helpdesk.api.stato_ticket` se il
+    ticket è chiuso o già valutato (Helpdesk rifiuta i messaggi del cliente in quei casi):
+    nasconde il campo di risposta, se la pagina era aperta da prima, e mette una riga che
+    invita ad aprire un nuovo ticket citando il numero. Lo stesso metodo dice quali mittenti
+    sono tecnici: accanto al loro nome compare «– Assistenza Essedi»;
+  - un indirizzo del ticket senza zeri (`/my-tickets/15`) diventa `/my-tickets/0015`: lo fa
+    lo script che `style.py` mette nella testa della pagina, perché l'app di Helpdesk legge
+    l'indirizzo appena parte;
+  - nella descrizione del modulo di apertura il testo scritto accanto o sotto una domanda
+    guida resta normale (l'editor continuerebbe il grassetto o il corsivo della guida);
+  - nell'anteprima di un allegato aggiunge «Scarica»;
+  - se il contatto del cliente non ha un telefono, il referente si propone come «Nome, » con
+    la nota di aggiungere il numero;
+  - al primo caricamento la pagina resta nascosta finché gli script non hanno applicato testi
+    italiani e aiuti (classe `essedi-attesa` messa da `style.py`, tolta dagli script o dopo
+    2,5 secondi), così non si vedono per un attimo voci inglesi o la base di conoscenza.
 
   Il riquadro si costruisce con testo semplice, senza HTML preso dal server.
 - **Interruttore della base di conoscenza** (`essedi_helpdesk/setup.py`): all'installazione e
@@ -86,14 +102,19 @@ il codice di Helpdesk resta intatto e aggiornabile.
   oltre a nome ed email, azienda e telefono (obbligatori) e partita IVA (facoltativa).
   - Il modulo sostituisce quello di Frappe con l'hook `signup_form_template`. È una copia
     di `frappe/templates/signup.html` con gli stessi id per nome ed email, perché li usa lo
-    script di accesso di Frappe. Uno script nel modulo aggiunge i campi in più alla chiamata.
+    script di accesso di Frappe. Uno script nel modulo aggiunge i campi in più alla chiamata,
+    controlla tutti i campi insieme prima del controllo di Frappe (che segnala un errore alla
+    volta) e dopo l'invio scrive «Registrazione inviata» sul pulsante. Il telefono è un campo
+    di testo con tastiera numerica: con `type="tel"` lo stile di Frappe lo mostrava grigio.
     Dopo un aggiornamento di Frappe confronta le due versioni.
   - `registrazione.sign_up` sostituisce `frappe.core.doctype.user.user.sign_up`
     (`override_whitelisted_methods`). Controlla i dati in più, lascia a Frappe la creazione
     dell'utente e poi li scrive sul contatto: azienda in `company_name`, telefono come numero
     principale, partita IVA nel campo `essedi_partita_iva`, che l'app crea su Contact. Se
     l'utente esisteva già, non cambia nulla. L'azienda indicata è solo un testo: non collega
-    il contatto alla scheda cliente (vedi Registrazione dei clienti sotto).
+    il contatto alla scheda cliente (vedi Registrazione dei clienti sotto). A registrazione
+    riuscita il messaggio dice da quale indirizzo arriva la mail di verifica (la casella di
+    uscita predefinita del sito) e cosa fare se non arriva.
 - **Elenco ticket del portale clienti** (`essedi_helpdesk/overrides.py`): toglie dalle colonne
   predefinite del cliente Priorità, Team e le scadenze SLA (prima risposta e risoluzione),
   che sono riservati ai tecnici (vedi sotto) e resterebbero vuote. Helpdesk le definisce nel

@@ -20,6 +20,14 @@
  *  - Portale clienti: accanto alla graffetta dell'editor compare "Allega foto o file" e
  *    "Scarta" chiede conferma prima di cancellare un testo scritto; nel modulo di
  *    apertura annulla tutta la richiesta e torna all'elenco dei ticket.
+ *  - Pagina del ticket del cliente: su un ticket chiuso (o già valutato) il campo di
+ *    risposta sparisce e una riga spiega di aprire un nuovo ticket; accanto al nome dei
+ *    tecnici compare "Assistenza Essedi" (metodo essedi_helpdesk.api.stato_ticket).
+ *  - Descrizione del modulo di apertura: il testo scritto accanto alle domande guida (in
+ *    grassetto o corsivo) resta normale.
+ *  - Anteprima di un allegato: in alto compare "Scarica".
+ *  - Al primo caricamento la pagina resta nascosta finché testi italiani e aiuti non sono
+ *    applicati (classe essedi-attesa messa da style.py, al massimo per 2,5 secondi).
  *
  * Il riquadro si costruisce con elementi e testo semplice, mai con HTML preso dal server.
  */
@@ -50,6 +58,7 @@
   var compilati = {};      // campi già proposti in questa apertura del modulo
   var appenaCreato = null; // numero del ticket inviato da questa pagina
   var coperture = {};      // numero del ticket -> testo della copertura ("" se assente)
+  var stati = {};          // numero del ticket -> {chiuso, tecnici} (undefined = in corso)
 
   // Frase su cosa succede dopo, in base al testo della copertura scritto dal server
   function cosaSuccede(copertura) {
@@ -376,7 +385,9 @@
         impostaValore(input, p.valore);
         var nota = document.createElement("div");
         nota.className = "essedi-nota-campo";
-        nota.textContent = "Proposto dai dati del suo account: lo corregga se serve.";
+        nota.textContent = p.manca_telefono
+          ? "Proposto dai dati del suo account: aggiunga un numero di telefono."
+          : "Proposto dai dati del suo account: lo corregga se serve.";
         contenitori[i].appendChild(nota);
       }
     }
@@ -451,6 +462,152 @@
     colonna.insertBefore(box, colonna.firstChild);
   }
 
+  // Stato del ticket per il cliente: chiuso o no, e chi tra i mittenti è un tecnico
+  function leggiStato(numero) {
+    if (Object.prototype.hasOwnProperty.call(stati, numero)) return;
+    stati[numero] = undefined; // richiesta in corso
+    fetch("/api/method/essedi_helpdesk.api.stato_ticket?ticket=" + encodeURIComponent(numero), {
+      credentials: "same-origin", headers: { Accept: "application/json" }
+    })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        stati[numero] = (d && d.message) || { chiuso: false, tecnici: [] };
+        programma();
+      })
+      .catch(function () { stati[numero] = { chiuso: false, tecnici: [] }; });
+  }
+
+  // Dopo "Chiudi" o un messaggio rifiutato lo stato va riletto
+  function rileggiStato() {
+    var m = location.pathname.match(TICKET_CLIENTE);
+    if (!m) return;
+    setTimeout(function () { delete stati[m[1]]; programma(); }, 1500);
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("button");
+    if (b && /^(Chiudi|Conferma|Close|Confirm)$/.test(b.textContent.trim())) rileggiStato();
+  }, true);
+
+  var ID_CHIUSO = "essedi-ticket-chiuso";
+  var SUFFISSO_TECNICO = " – Assistenza Essedi";
+
+  // Ticket chiuso o già valutato: Helpdesk rifiuta i messaggi del cliente, ma se la pagina
+  // era aperta da prima il campo di risposta resta. Si nasconde e al suo posto una riga
+  // spiega cosa fare.
+  function mostraChiuso(numero, stato) {
+    var colonna = document.querySelector("section.flex-1");
+    var esistente = document.getElementById(ID_CHIUSO);
+    if (!colonna || !stato.chiuso) {
+      if (esistente) esistente.remove();
+      return;
+    }
+    // il blocco della risposta: l'editor aperto o il pulsante "Scrivi un messaggio"
+    var blocchi = colonna.children;
+    for (var i = 0; i < blocchi.length; i++) {
+      var b = blocchi[i];
+      if (b.id === ID_CHIUSO) continue;
+      if (b.querySelector(".ProseMirror") || /Scrivi un messaggio/.test(b.textContent)) b.style.display = "none";
+    }
+    if (esistente && esistente.getAttribute("data-numero") === numero &&
+        esistente.parentNode === colonna) return;
+    if (esistente) esistente.remove();
+    var box = document.createElement("div");
+    box.id = ID_CHIUSO;
+    box.setAttribute("data-numero", numero);
+    box.className = "essedi-ticket-chiuso";
+    box.appendChild(document.createTextNode("Questo ticket è chiuso e non accetta altri messaggi. " +
+      "Se il problema si è ripresentato, apra un nuovo ticket citando il numero " + numero + ". "));
+    var link = document.createElement("a");
+    link.href = "/helpdesk/my-tickets/new";
+    link.textContent = "Nuovo ticket";
+    box.appendChild(link);
+    colonna.appendChild(box);
+  }
+
+  // Nella conversazione il cliente vede solo il nome del tecnico ("Toby")
+  function nomiTecnici(stato) {
+    var tecnici = (stato.tecnici || []).map(function (t) { return t.toLowerCase(); });
+    if (!tecnici.length) return;
+    var mittenti = document.querySelectorAll("section.flex-1 [email]");
+    for (var i = 0; i < mittenti.length; i++) {
+      if (tecnici.indexOf((mittenti[i].getAttribute("email") || "").toLowerCase()) === -1) continue;
+      var nome = mittenti[i].querySelector("span.truncate") || mittenti[i].querySelector("span");
+      if (!nome || !nome.textContent.trim()) continue;
+      if (nome.textContent.indexOf(SUFFISSO_TECNICO) === -1) nome.textContent = nome.textContent.trim() + SUFFISSO_TECNICO;
+    }
+  }
+
+  // Descrizione del modulo di apertura: le domande guida sono in grassetto (l'ultima riga in
+  // corsivo) e l'editor continua lo stesso stile su quello che il cliente scrive accanto o
+  // nella riga sotto. Prima di un tasto si toglie lo stile se il cursore è lì.
+  document.addEventListener("keydown", function (e) {
+    if (!MODULO_NUOVO.test(location.pathname) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.length !== 1 && e.key !== "Enter") return;
+    var pm = e.target.closest && e.target.closest(".ProseMirror");
+    var ed = pm && pm.editor;
+    if (!ed || !ed.state || !(ed.isActive("bold") || ed.isActive("italic"))) return;
+    var guida = (proposte && proposte.__guida) || [];
+    var $from = ed.state.selection.$from;
+    var qui = $from.parent.textContent.trim();
+    var prima = "";
+    if (!qui && $from.depth > 0) {
+      var indice = $from.index($from.depth - 1);
+      var sopra = indice > 0 ? $from.node($from.depth - 1).child(indice - 1) : null;
+      prima = sopra ? sopra.textContent.trim() : "";
+    }
+    var accanto = guida.indexOf(qui) !== -1 && $from.parentOffset === $from.parent.content.size;
+    if (accanto || (!qui && guida.indexOf(prima) !== -1)) {
+      ed.chain().unsetMark("bold").unsetMark("italic").run();
+    }
+  }, true);
+
+  // File di testo: l'anteprima ne mostra il contenuto, che la pagina ha appena letto dal
+  // server; l'indirizzo si ritrova tra le richieste fatte dalla pagina, dal nome del file.
+  function fileLetto(nome) {
+    if (!nome || !window.performance || !performance.getEntriesByType) return "";
+    var richieste = performance.getEntriesByType("resource");
+    for (var i = richieste.length - 1; i >= 0; i--) {
+      var url = richieste[i].name;
+      if (url.indexOf("/files/") === -1) continue;
+      var percorso;
+      try { percorso = decodeURIComponent(new URL(url).pathname); } catch (e) { continue; }
+      if (percorso.slice(-(nome.length + 1)) === "/" + nome) return new URL(url).pathname;
+    }
+    return "";
+  }
+
+  // Anteprima di un allegato: Helpdesk mostra l'immagine o il file con il solo pulsante di
+  // chiusura. Si aggiunge "Scarica" con lo stesso indirizzo.
+  function pulsanteScarica() {
+    var finestre = document.querySelectorAll("[role=dialog]");
+    for (var i = 0; i < finestre.length; i++) {
+      var d = finestre[i];
+      if (d.querySelector(".essedi-scarica")) continue;
+      var media = d.querySelector("img[src*='/files/'], iframe[src*='/files/'], embed[src*='/files/'], " +
+        "object[data*='/files/'], video[src*='/files/'], video source[src*='/files/']");
+      var chiudi = d.querySelector("button[aria-label='Chiudi'], button[aria-label='Close']");
+      var titolo = d.querySelector("h3");
+      var nome = titolo ? titolo.textContent.trim() : "";
+      var indirizzo = media ? (media.getAttribute("src") || media.getAttribute("data")) : fileLetto(nome);
+      if (!indirizzo || !chiudi) continue;
+      var a = document.createElement("a");
+      a.className = "essedi-scarica";
+      a.href = indirizzo;
+      a.setAttribute("download", nome);
+      a.textContent = "Scarica";
+      chiudi.insertAdjacentElement("beforebegin", a);
+    }
+  }
+
+  // Fine del primo caricamento: la pagina torna visibile (vedi style.py)
+  function mostraPagina() {
+    var html = document.documentElement;
+    if (!html.classList.contains("essedi-attesa")) return;
+    var app = document.querySelector("#app");
+    if (!app || !app.textContent.trim()) return;
+    setTimeout(function () { html.classList.remove("essedi-attesa"); }, 0);
+  }
+
   function controlla() {
     var percorso = location.pathname;
     if (percorso !== percorsoPrecedente) {
@@ -473,8 +630,20 @@
     }
     if (PORTALE_CLIENTE.test(percorso)) etichettaAllegati();
     var ticket = percorso.match(TICKET_CLIENTE);
-    if (ticket) mostraRiquadro(ticket[1]);
-    else togliRiquadro();
+    if (ticket) {
+      mostraRiquadro(ticket[1]);
+      leggiStato(ticket[1]);
+      var stato = stati[ticket[1]];
+      if (stato) {
+        mostraChiuso(ticket[1], stato);
+        nomiTecnici(stato);
+      }
+    } else {
+      togliRiquadro();
+      var chiuso = document.getElementById(ID_CHIUSO);
+      if (chiuso) chiuso.remove();
+    }
+    pulsanteScarica();
   }
 
   var programmato = false;
@@ -484,6 +653,7 @@
     requestAnimationFrame(function () {
       programmato = false;
       try { controlla(); } catch (e) { /* mai bloccare la pagina */ }
+      mostraPagina();
     });
   }
 

@@ -37,11 +37,11 @@ def sign_up(
 	partita_iva = (partita_iva or "").strip().upper()
 
 	if not azienda:
-		frappe.throw("Indica l'azienda per cui chiedi assistenza.")
+		frappe.throw("Indichi l'azienda per cui chiede assistenza.")
 	if len(azienda) > 140:
 		frappe.throw("Il nome dell'azienda è troppo lungo.")
 	if not TELEFONO_VALIDO.match(telefono):
-		frappe.throw("Indica un numero di telefono valido.")
+		frappe.throw("Indichi un numero di telefono valido.")
 	if not PARTITA_IVA_VALIDA.match(partita_iva):
 		frappe.throw("La partita IVA può contenere solo lettere e numeri.")
 
@@ -54,7 +54,24 @@ def sign_up(
 		except Exception:
 			# l'account esiste già: la registrazione non deve fallire per i dati aggiuntivi
 			frappe.log_error(title="essedi_helpdesk: dati aziendali non salvati sul contatto")
+	if esito and esito[0] == 1:
+		# Frappe dice solo "controlli la sua email": diciamo da chi arriva e cosa fare
+		return 1, messaggio_registrazione()
 	return esito
+
+
+def messaggio_registrazione():
+	"""Testo mostrato dopo la registrazione, con il mittente della mail di verifica (la
+	casella di uscita predefinita del sito, se c'è)."""
+	mittente = frappe.db.get_value(
+		"Email Account", {"default_outgoing": 1, "enable_outgoing": 1}, "email_id"
+	)
+	da = f" da {mittente}" if mittente else ""
+	return (
+		f"Registrazione ricevuta. Le abbiamo inviato una mail{da} con il link per impostare "
+		"la password. Se non la trova entro qualche minuto, controlli anche la posta "
+		"indesiderata; se non arriva, ci contatti."
+	)
 
 
 def _completa_contatto(email, full_name, azienda, telefono, partita_iva):

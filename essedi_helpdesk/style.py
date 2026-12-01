@@ -9,7 +9,9 @@ nella risposta HTML, subito prima di </head>, cosi' il codice di Helpdesk resta 
   (public/js/essedi-portale.js): solo pagine /helpdesk, perche'
   le pagine di accesso si traducono gia' da configurazione. Prima degli script, sempre
   nelle pagine /helpdesk, window.essediHelpdesk porta le impostazioni che usano
-  (per ora: se mostrare ai clienti la base di conoscenza).
+  (per ora: se mostrare ai clienti la base di conoscenza). Prima ancora, la classe
+  essedi-attesa nasconde la pagina finché gli script non l'hanno sistemata (al massimo
+  2,5 secondi).
 """
 
 import json
@@ -22,6 +24,19 @@ CSS_HREF = "/assets/essedi_helpdesk/css/essedi.css"
 JS_SRC = (
 	"/assets/essedi_helpdesk/js/essedi-it.js",
 	"/assets/essedi_helpdesk/js/essedi-portale.js",
+)
+
+# Script nella testa delle pagine /helpdesk, eseguito prima dell'app di Helpdesk:
+# - nasconde la pagina finché gli script Essedi non l'hanno sistemata (essedi.css,
+#   classe essedi-attesa; il timer la mostra comunque dopo 2,5 secondi);
+# - corregge l'indirizzo di un ticket scritto senza zeri (/my-tickets/15 -> /my-tickets/0015):
+#   l'app legge l'indirizzo appena parte e risponderebbe "Ticket non trovato".
+SCRIPT_IN_TESTA = (
+	"(function(){var h=document.documentElement;h.classList.add('essedi-attesa');"
+	"setTimeout(function(){h.classList.remove('essedi-attesa')},2500);"
+	"var m=location.pathname.match(/^\\/helpdesk\\/(my-tickets|tickets)\\/(\\d{1,3})\\/?$/);"
+	"if(m)history.replaceState(history.state,'','/helpdesk/'+m[1]+'/'+('0000'+m[2]).slice(-4)"
+	"+location.search+location.hash);})();"
 )
 
 # Pagine di Frappe da cui si entra nell'Helpdesk: accesso e scelta della nuova password
@@ -60,6 +75,9 @@ def inject_style(response=None, request=None):
 			return
 		tags = f'<link rel="stylesheet" href="{CSS_HREF}?v={__version__}">'
 		if _is_helpdesk_page(path):
+			# pagina nascosta finché gli script non hanno tradotto (essedi.css, essedi-attesa);
+			# il timer la mostra comunque se uno script non parte
+			tags += f"<script>{SCRIPT_IN_TESTA}</script>"
 			tags += f"<script>window.essediHelpdesk={json.dumps(_configurazione())};</script>"
 			tags += "".join(f'<script src="{src}?v={__version__}" defer></script>' for src in JS_SRC)
 		response.set_data(body.replace("</head>", tags + "</head>", 1))

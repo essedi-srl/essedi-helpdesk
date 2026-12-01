@@ -48,6 +48,9 @@
     "Apps": "App",
     "No results": "Nessun risultato",
     "Italy": "Italia",
+    // Messaggio del server quando il cliente scrive su un ticket chiuso o già valutato
+    "Closed or rated tickets cannot be updated by non-agents":
+      "Questo ticket è chiuso: non si possono aggiungere altri messaggi. Se il problema si è ripresentato, apra un nuovo ticket.",
 
     // Elenco ticket: colonne, campi dei filtri, operatori
     "Name": "Nome",

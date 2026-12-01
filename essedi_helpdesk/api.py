@@ -65,7 +65,13 @@ def dati_richiedente():
 			if c:
 				nome, telefono = c.full_name, c.mobile_no or c.phone
 		nome = nome or frappe.db.get_value("User", utente, "full_name")
-		proponi(CAMPO_REFERENTE, ", ".join(v for v in (nome, telefono) if v))
+		if telefono:
+			proponi(CAMPO_REFERENTE, f"{nome}, {telefono}" if nome else telefono)
+		elif nome:
+			# senza telefono nel contatto: il nome e la virgola, il numero lo aggiunge il cliente
+			proponi(CAMPO_REFERENTE, f"{nome}, ")
+			if CAMPO_REFERENTE in proposte:
+				proposte[CAMPO_REFERENTE]["manca_telefono"] = True
 
 	if meta.get_field(CAMPO_SEDE):
 		ultimo = frappe.get_all(
@@ -78,6 +84,33 @@ def dati_richiedente():
 		proponi(CAMPO_SEDE, ultimo[0] if ultimo else None)
 
 	return proposte
+
+
+@frappe.whitelist()
+def stato_ticket(ticket: str):
+	"""Per la pagina del ticket del cliente: se il ticket accetta ancora messaggi e quali
+	mittenti della conversazione sono tecnici (lo script aggiunge «Assistenza Essedi» al
+	loro nome). Solo per chi può leggere il ticket."""
+	if not frappe.has_permission("HD Ticket", "read", doc=ticket):
+		frappe.throw("Ticket non trovato.", frappe.PermissionError)
+	t = frappe.db.get_value("HD Ticket", ticket, ["status", "feedback"], as_dict=True) or {}
+	mittenti = set(
+		frappe.get_all(
+			"Communication",
+			filters={"reference_doctype": "HD Ticket", "reference_name": ticket},
+			pluck="sender",
+		)
+	)
+	tecnici = (
+		frappe.get_all("HD Agent", filters={"name": ("in", list(mittenti))}, pluck="name")
+		if mittenti
+		else []
+	)
+	return {
+		# Helpdesk rifiuta i messaggi del cliente su un ticket chiuso o già valutato
+		"chiuso": t.get("status") == "Closed" or bool(t.get("feedback")),
+		"tecnici": tecnici,
+	}
 
 
 def righe_guida(modello):
