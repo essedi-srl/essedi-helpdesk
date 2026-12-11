@@ -18,7 +18,7 @@ il codice di Helpdesk resta intatto e aggiornabile.
   `/update-password`), che non offrono un punto di estensione per i CSS.
   Il link porta la versione dell'app (`?v=`), così i browser scaricano il foglio nuovo
   a ogni rilascio. Nelle pagine `/helpdesk` lo stesso hook aggiunge anche gli script dei
-  testi italiani e degli aiuti del portale (sotto).
+  testi italiani, degli aiuti del portale e degli aiuti per i tecnici (sotto).
 - **Testi italiani** (`essedi_helpdesk/public/js/essedi-it.js`): una parte dell'interfaccia
   di Helpdesk ha i testi scritti fissi in inglese nel codice (intestazioni dell'elenco,
   campi e operatori dei filtri, schede del ticket, scadenze SLA, tempi relativi come
@@ -90,6 +90,21 @@ il codice di Helpdesk resta intatto e aggiornabile.
     2,5 secondi), così non si vedono per un attimo voci inglesi o la base di conoscenza.
 
   Il riquadro si costruisce con testo semplice, senza HTML preso dal server.
+- **Aiuti per i tecnici** (`essedi_helpdesk/public/js/essedi-tecnici.js`), caricato dallo
+  stesso hook nelle pagine `/helpdesk`. Usa solo `frappe.client.get_value` e
+  `frappe.client.get_list`, quindi con i permessi del tecnico:
+  - nella pagina del ticket (`/helpdesk/tickets/<numero>`) mostra in cima alla
+    conversazione una fascia con il contratto dell'azienda del ticket, letto dai campi
+    della scheda HD Customer copiati da Contratti & Scadenze (`stato_contratto`,
+    `livello_contratto`, `scadenza_contratto`, `presa_in_carico`, `intervento_onsite`,
+    `agente_vendita`, `pdf_contratto`). Colori: verde per il contratto attivo,
+    arancione se scade entro 30 giorni o è da attivare, rosso se è scaduto o manca
+    (intervento a preventivo), grigio per il ticket senza azienda. La fascia si inserisce
+    nel contenitore subito sopra l'area di risposta (`.comm-area`): se Helpdesk cambia
+    quella struttura, la fascia smette di comparire;
+  - nell'elenco dei ticket aggiunge all'intestazione la casella «Cerca seriale o IMEI»:
+    legge i ticket con `numero_serie` o `imei` compilati (al massimo 5000), li confronta
+    ignorando maiuscole, spazi e trattini e mostra i primi 10. Invio apre il primo.
 - **Interruttore della base di conoscenza** (`essedi_helpdesk/setup.py`): all'installazione e
   a ogni `migrate` l'app crea in Impostazioni Helpdesk (DocType HD Settings) il campo
   `essedi_kb_clienti`, spento all'inizio. Allo stesso modo crea sul contatto il campo
