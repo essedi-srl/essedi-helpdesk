@@ -67,17 +67,25 @@
   var contratti = {};
   var RIPROVA_ERRORE = 10000; // dopo un errore di lettura si riprova dopo 10 secondi
 
+  function ha(o, campo) {
+    return !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, campo);
+  }
+
+  // stati scritti dalla copia di Contratti & Scadenze; qualsiasi altro valore non è affidabile
+  var STATI_NOTI = ["Attivo", "Da attivare", "Scaduto", "Nessun contratto"];
+
   function leggiContratto(numero) {
     var c = contratti[numero];
     if (c && (c.dati === undefined || Date.now() - c.quando < (c.errore ? RIPROVA_ERRORE : DURATA_CACHE))) return;
     contratti[numero] = { quando: Date.now(), dati: undefined };
     valore("HD Ticket", numero, ["customer"])
       .then(function (t) {
-        if (!t || typeof t !== "object") throw new Error("ticket non letto");
+        // get_value può rispondere 200 con {} se non trova righe: senza il campo è una lettura fallita
+        if (!ha(t, "customer")) throw new Error("ticket non letto");
         var azienda = t.customer;
         if (!azienda) return { azienda: "" }; // ticket letto, davvero senza azienda
         return valore("HD Customer", azienda, CAMPI_AZIENDA).then(function (a) {
-          if (!a || typeof a !== "object") throw new Error("azienda non letta");
+          if (!ha(a, "stato_contratto")) throw new Error("azienda non letta");
           a.azienda = azienda;
           return a;
         });
@@ -102,6 +110,11 @@
     if (!d.azienda) {
       return { colore: "grigio", titolo: "Azienda non indicata",
         righe: ["Collega il ticket a un'azienda per vedere il contratto."] };
+    }
+    if (STATI_NOTI.indexOf(stato) === -1) {
+      return { colore: "grigio", titolo: "Copertura non disponibile",
+        righe: ["Lo stato del contratto nella scheda dell'azienda è vuoto o non riconosciuto" +
+          (stato ? " («" + stato + "»)" : "") + ": controlla la scheda prima di parlare di preventivo."] };
     }
     if (stato === "Attivo") {
       var tempi = [];
@@ -136,6 +149,7 @@
         (d.scadenza_contratto ? " il " + data(d.scadenza_contratto) : ""),
         righe: ["Intervento a preventivo." + (commerciale ? " " + commerciale : "")] };
     }
+    // qui resta solo lo stato esplicito "Nessun contratto"
     return { colore: "rosso", titolo: "Nessun contratto",
       righe: ["Intervento a preventivo." + (commerciale ? " " + commerciale : "")] };
   }
@@ -245,6 +259,9 @@
     var input = box.querySelector("input");
     var lista = box.querySelector(".essedi-cerca-risultati");
     var cercato = pulisci(input.value);
+    // risposta arrivata dopo che il tecnico è uscito dalla ricerca: i dati restano in memoria,
+    // l'elenco resta chiuso finché non rientra nel campo
+    if (daUtente !== true && !box.contains(document.activeElement)) { lista.hidden = true; return; }
     lista.textContent = "";
     if (cercato.length < 3) { lista.hidden = true; return; }
     lista.hidden = false;

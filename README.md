@@ -98,13 +98,22 @@ il codice di Helpdesk resta intatto e aggiornabile.
     della scheda HD Customer copiati da Contratti & Scadenze (`stato_contratto`,
     `livello_contratto`, `scadenza_contratto`, `presa_in_carico`, `intervento_onsite`,
     `agente_vendita`, `pdf_contratto`). Colori: verde per il contratto attivo,
-    arancione se scade entro 30 giorni o è da attivare, rosso se è scaduto o manca
-    (intervento a preventivo), grigio per il ticket senza azienda. La fascia si inserisce
-    nel contenitore subito sopra l'area di risposta (`.comm-area`): se Helpdesk cambia
-    quella struttura, la fascia smette di comparire;
-  - nell'elenco dei ticket aggiunge all'intestazione la casella «Cerca seriale o IMEI»:
-    legge i ticket con `numero_serie` o `imei` compilati (al massimo 5000), li confronta
-    ignorando maiuscole, spazi e trattini e mostra i primi 10. Invio apre il primo.
+    arancione se scade entro 30 giorni o è da attivare, rosso se è scaduto (anche con la
+    scadenza già passata ma lo stato ancora «Attivo») o se la scheda dice esplicitamente
+    «Nessun contratto» (intervento a preventivo), grigio per il ticket senza azienda.
+    Se la lettura fallisce, la risposta è vuota o lo stato è vuoto o non riconosciuto, la
+    fascia è grigia con «Copertura non disponibile», mai «Nessun contratto»; dopo un errore
+    di lettura riprova da sola dopo 10 secondi. La fascia si inserisce nel contenitore
+    subito sopra l'area di risposta (`.comm-area`): se Helpdesk cambia quella struttura,
+    la fascia smette di comparire;
+  - nell'elenco dei ticket aggiunge al gruppo dei pulsanti a destra dell'intestazione
+    (`header > div.shrink-0`, accanto a «Crea») la casella «Cerca seriale o IMEI»: legge
+    tutto l'archivio visibile al tecnico, i ticket con `numero_serie` o `imei` compilati a
+    blocchi di 2000, li confronta ignorando maiuscole, spazi e trattini e mostra le prime
+    10 corrispondenze. L'elenco letto resta in memoria per un minuto; dopo un errore
+    compare «Ricerca non disponibile» con «Riprova», e il tentativo successivo rilegge.
+    Tab o frecce scelgono un risultato, Invio lo apre (dal campo apre il primo), Esc
+    chiude. L'elenco si apre solo mentre il focus è nella ricerca.
 - **Interruttore della base di conoscenza** (`essedi_helpdesk/setup.py`): all'installazione e
   a ogni `migrate` l'app crea in Impostazioni Helpdesk (DocType HD Settings) il campo
   `essedi_kb_clienti`, spento all'inizio. Allo stesso modo crea sul contatto il campo
