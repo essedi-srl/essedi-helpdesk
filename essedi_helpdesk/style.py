@@ -6,7 +6,8 @@ nella risposta HTML, subito prima di </head>, cosi' il codice di Helpdesk resta 
 - foglio di stile: pagine /helpdesk e pagine di accesso di Frappe (da cui passano
   tecnici e clienti);
 - script dei testi italiani (public/js/essedi-it.js) e degli aiuti del portale clienti
-  (public/js/essedi-portale.js): solo pagine /helpdesk, perche'
+  (public/js/essedi-portale.js) e degli aiuti per i tecnici (public/js/essedi-tecnici.js):
+  solo pagine /helpdesk, perche'
   le pagine di accesso si traducono gia' da configurazione. Prima degli script, sempre
   nelle pagine /helpdesk, window.essediHelpdesk porta le impostazioni che usano
   (per ora: se mostrare ai clienti la base di conoscenza). Prima ancora, la classe
@@ -24,6 +25,7 @@ CSS_HREF = "/assets/essedi_helpdesk/css/essedi.css"
 JS_SRC = (
 	"/assets/essedi_helpdesk/js/essedi-it.js",
 	"/assets/essedi_helpdesk/js/essedi-portale.js",
+	"/assets/essedi_helpdesk/js/essedi-tecnici.js",
 )
 
 # Script nella testa delle pagine /helpdesk, eseguito prima dell'app di Helpdesk:

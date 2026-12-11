@@ -1,0 +1,394 @@
+/*
+ * Aiuti per i tecnici nelle pagine dell'Helpdesk, senza modificare il codice di Helpdesk.
+ *
+ *  - Pagina del ticket (/helpdesk/tickets/0012): in cima alla conversazione compare una
+ *    fascia colorata con il contratto dell'azienda del ticket, letto dalla scheda
+ *    dell'azienda (campi copiati da Contratti & Scadenze):
+ *      verde      contratto attivo, con livello, tempi e scadenza;
+ *      arancione  contratto attivo che scade entro 30 giorni, o contratto da attivare;
+ *      rosso      contratto scaduto o nessun contratto: intervento a preventivo;
+ *      grigio     ticket senza azienda.
+ *  - Elenco dei ticket (/helpdesk/tickets): nell'intestazione compare la casella
+ *    "Cerca seriale o IMEI". Confronta numero di serie e IMEI dei ticket ignorando
+ *    maiuscole, spazi e trattini, e mostra i ticket trovati.
+ *
+ * Usa solo i metodi standard di lettura di Frappe (frappe.client.get_value e get_list),
+ * con i permessi del tecnico. La fascia e i risultati si costruiscono con elementi e
+ * testo semplice, mai con HTML preso dal server.
+ */
+(function () {
+  "use strict";
+
+  var TICKET_TECNICO = /^\/helpdesk\/tickets\/(\d+)\/?$/;
+  var ELENCO_TECNICO = /^\/helpdesk\/tickets\/?$/;
+  var ID_FASCIA = "essedi-fascia-contratto";
+  var ID_RICERCA = "essedi-cerca-seriale";
+  var GIORNI_AVVISO = 30;
+  var DURATA_CACHE = 60000; // un minuto: la copia da Contratti & Scadenze è oraria
+
+  var CAMPI_AZIENDA = ["stato_contratto", "livello_contratto", "scadenza_contratto",
+    "presa_in_carico", "intervento_onsite", "agente_vendita", "pdf_contratto"];
+
+  // Lettura dal server: una risposta non riuscita è un errore, mai "nessun dato"
+  function leggi(url) {
+    return fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (d) {
+        if (!d || !Object.prototype.hasOwnProperty.call(d, "message")) throw new Error("risposta vuota");
+        return d.message;
+      });
+  }
+
+  function valore(doctype, nome, campi) {
+    return leggi("/api/method/frappe.client.get_value?doctype=" + encodeURIComponent(doctype) +
+      "&filters=" + encodeURIComponent(nome) + "&fieldname=" + encodeURIComponent(JSON.stringify(campi)));
+  }
+
+  function data(iso) {
+    if (!iso) return "";
+    var p = String(iso).slice(0, 10).split("-");
+    return p.length === 3 ? p[2] + "/" + p[1] + "/" + p[0] : String(iso);
+  }
+
+  function giorniA(iso) {
+    if (!iso) return null;
+    var oggi = new Date(); oggi.setHours(0, 0, 0, 0);
+    var p = String(iso).slice(0, 10).split("-");
+    var d = new Date(+p[0], +p[1] - 1, +p[2]);
+    return Math.round((d - oggi) / 86400000);
+  }
+
+  /* ---------- Fascia del contratto ---------- */
+
+  // numero ticket -> { quando, dati, errore } (dati undefined = richiesta in corso)
+  var contratti = {};
+  var RIPROVA_ERRORE = 10000; // dopo un errore di lettura si riprova dopo 10 secondi
+
+  function ha(o, campo) {
+    return !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, campo);
+  }
+
+  // stati scritti dalla copia di Contratti & Scadenze; qualsiasi altro valore non è affidabile
+  var STATI_NOTI = ["Attivo", "Da attivare", "Scaduto", "Nessun contratto"];
+
+  function leggiContratto(numero) {
+    var c = contratti[numero];
+    if (c && (c.dati === undefined || Date.now() - c.quando < (c.errore ? RIPROVA_ERRORE : DURATA_CACHE))) return;
+    contratti[numero] = { quando: Date.now(), dati: undefined };
+    valore("HD Ticket", numero, ["customer"])
+      .then(function (t) {
+        // get_value può rispondere 200 con {} se non trova righe: senza il campo è una lettura fallita
+        if (!ha(t, "customer")) throw new Error("ticket non letto");
+        var azienda = t.customer;
+        if (!azienda) return { azienda: "" }; // ticket letto, davvero senza azienda
+        return valore("HD Customer", azienda, CAMPI_AZIENDA).then(function (a) {
+          if (!ha(a, "stato_contratto")) throw new Error("azienda non letta");
+          a.azienda = azienda;
+          return a;
+        });
+      })
+      .then(function (dati) { contratti[numero] = { quando: Date.now(), dati: dati }; programma(); })
+      .catch(function () {
+        // lettura fallita: mai "Nessun contratto", che porterebbe a proporre un preventivo
+        contratti[numero] = { quando: Date.now(), dati: { errore: true }, errore: true };
+        programma();
+        setTimeout(programma, RIPROVA_ERRORE + 100);
+      });
+  }
+
+  function descrivi(d) {
+    var stato = d.stato_contratto || "";
+    var commerciale = d.agente_vendita ? "Commerciale: " + d.agente_vendita + "." : "";
+    if (d.errore) {
+      return { colore: "grigio", titolo: "Copertura non disponibile",
+        righe: ["Non riesco a leggere il contratto in questo momento: riprovo tra pochi secondi. " +
+          "Prima di parlare di preventivo, controlla la scheda dell'azienda."] };
+    }
+    if (!d.azienda) {
+      return { colore: "grigio", titolo: "Azienda non indicata",
+        righe: ["Collega il ticket a un'azienda per vedere il contratto."] };
+    }
+    if (STATI_NOTI.indexOf(stato) === -1) {
+      return { colore: "grigio", titolo: "Copertura non disponibile",
+        righe: ["Lo stato del contratto nella scheda dell'azienda è vuoto o non riconosciuto" +
+          (stato ? " («" + stato + "»)" : "") + ": controlla la scheda prima di parlare di preventivo."] };
+    }
+    if (stato === "Attivo") {
+      var tempi = [];
+      if (d.presa_in_carico) tempi.push("presa in carico " + d.presa_in_carico);
+      if (d.intervento_onsite) tempi.push("intervento on site " + d.intervento_onsite);
+      var righe = [tempi.length ? "Tempi: " + tempi.join(", ") + "." : "Tempi: quelli standard Essedi."];
+      var giorni = giorniA(d.scadenza_contratto);
+      if (giorni !== null && giorni < 0) {
+        // ancora "Attivo" sulla scheda ma già scaduto: la copia oraria non l'ha ancora aggiornato
+        return { colore: "rosso", titolo: "Contratto scaduto il " + data(d.scadenza_contratto),
+          righe: ["Intervento a preventivo, salvo rinnovo: verificalo con il commerciale." +
+            (commerciale ? " " + commerciale : "")] };
+      }
+      if (giorni !== null && giorni <= GIORNI_AVVISO) {
+        righe.push(giorni === 0 ? "Scade oggi, " + data(d.scadenza_contratto) + "." :
+          "Scade il " + data(d.scadenza_contratto) + ", tra " + giorni + (giorni === 1 ? " giorno." : " giorni."));
+        if (commerciale) righe.push(commerciale);
+        return { colore: "arancione", titolo: "Contratto in scadenza" +
+          (d.livello_contratto ? ": " + d.livello_contratto : ""), righe: righe };
+      }
+      if (d.scadenza_contratto) righe.push("Valido fino al " + data(d.scadenza_contratto) + ".");
+      return { colore: "verde", titolo: "Contratto attivo" +
+        (d.livello_contratto ? ": " + d.livello_contratto : ""), righe: righe };
+    }
+    if (stato === "Da attivare") {
+      return { colore: "arancione", titolo: "Contratto da attivare",
+        righe: ["Il contratto formale non è ancora attivo: nessun tempo garantito." +
+          (commerciale ? " " + commerciale : "")] };
+    }
+    if (stato === "Scaduto") {
+      return { colore: "rosso", titolo: "Contratto scaduto" +
+        (d.scadenza_contratto ? " il " + data(d.scadenza_contratto) : ""),
+        righe: ["Intervento a preventivo." + (commerciale ? " " + commerciale : "")] };
+    }
+    // qui resta solo lo stato esplicito "Nessun contratto"
+    return { colore: "rosso", titolo: "Nessun contratto",
+      righe: ["Intervento a preventivo." + (commerciale ? " " + commerciale : "")] };
+  }
+
+  function togliFascia() {
+    var f = document.getElementById(ID_FASCIA);
+    if (f) f.remove();
+  }
+
+  function mostraFascia(numero) {
+    // Colonna della conversazione: il contenitore delle schede, subito sopra l'area di risposta
+    var risposta = document.querySelector(".comm-area");
+    var colonna = risposta && risposta.previousElementSibling;
+    if (!colonna) return;
+    leggiContratto(numero);
+    var c = contratti[numero];
+    if (!c || c.dati === undefined) return; // aspetta la risposta del server
+    if (!c.dati) { togliFascia(); return; }
+
+    var info = descrivi(c.dati);
+    var chiave = numero + "|" + JSON.stringify(info) + "|" + (c.dati.pdf_contratto || "");
+    var esistente = document.getElementById(ID_FASCIA);
+    if (esistente && esistente.getAttribute("data-chiave") === chiave &&
+        esistente.parentNode === colonna && colonna.firstChild === esistente) return;
+    togliFascia();
+
+    var fascia = document.createElement("div");
+    fascia.id = ID_FASCIA;
+    fascia.className = "essedi-fascia essedi-fascia-" + info.colore;
+    fascia.setAttribute("role", "status");
+    fascia.setAttribute("data-chiave", chiave);
+    var testo = document.createElement("div");
+    testo.className = "essedi-fascia-testo";
+    var titolo = document.createElement("strong");
+    titolo.textContent = info.titolo;
+    testo.appendChild(titolo);
+    info.righe.forEach(function (r) {
+      var s = document.createElement("span");
+      s.textContent = r;
+      testo.appendChild(s);
+    });
+    fascia.appendChild(testo);
+    if (c.dati.pdf_contratto && /^https:\/\//.test(c.dati.pdf_contratto)) {
+      var a = document.createElement("a");
+      a.href = c.dati.pdf_contratto;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = "Apri il contratto";
+      fascia.appendChild(a);
+    }
+    colonna.insertBefore(fascia, colonna.firstChild);
+  }
+
+  /* ---------- Ricerca per seriale o IMEI ---------- */
+
+  // { quando, righe, errore } (righe undefined = richiesta in corso; errore = non tenuto in memoria)
+  var elencoSeriali = null;
+  var BLOCCO = 2000; // ticket letti per richiesta: si continua finché l'archivio non è finito
+
+  function pulisci(s) {
+    return String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  }
+
+  function urlSeriali(inizio) {
+    return "/api/method/frappe.client.get_list?doctype=HD%20Ticket" +
+      "&fields=" + encodeURIComponent(JSON.stringify(["name", "subject", "numero_serie", "imei", "customer", "status"])) +
+      "&or_filters=" + encodeURIComponent(JSON.stringify([["numero_serie", "is", "set"], ["imei", "is", "set"]])) +
+      "&order_by=" + encodeURIComponent("creation desc") +
+      "&limit_start=" + inizio + "&limit_page_length=" + BLOCCO;
+  }
+
+  // Legge tutto l'archivio visibile al tecnico, a blocchi
+  function leggiTutto(inizio, raccolte) {
+    return leggi(urlSeriali(inizio)).then(function (righe) {
+      if (!Array.isArray(righe)) throw new Error("elenco non letto");
+      raccolte = raccolte.concat(righe);
+      return righe.length < BLOCCO ? raccolte : leggiTutto(inizio + BLOCCO, raccolte);
+    });
+  }
+
+  function leggiSeriali(forza) {
+    var e = elencoSeriali;
+    if (e && (e.righe === undefined || (e.errore ? !forza : Date.now() - e.quando < DURATA_CACHE))) return;
+    elencoSeriali = { quando: Date.now(), righe: undefined };
+    leggiTutto(0, [])
+      .then(function (righe) { elencoSeriali = { quando: Date.now(), righe: righe }; aggiornaRisultati(); })
+      .catch(function () {
+        // errore: nessun elenco vuoto in memoria, al prossimo tentativo si rilegge subito
+        elencoSeriali = { quando: Date.now(), righe: [], errore: true };
+        aggiornaRisultati();
+      });
+  }
+
+  var STATI = { Open: "aperto", Replied: "in attesa del cliente", Resolved: "risolto", Closed: "chiuso" };
+
+  function apriTicket(numero) {
+    // navigazione interna dell'app, senza ricaricare la pagina
+    history.pushState(history.state, "", "/helpdesk/tickets/" + numero);
+    window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+  }
+
+  // daUtente: true solo per azioni del tecnico (scrive, entra nel campo, "Riprova"),
+  // così dopo un errore si rilegge al tentativo successivo ma mai in un ciclo automatico
+  function aggiornaRisultati(daUtente) {
+    var box = document.getElementById(ID_RICERCA);
+    if (!box) return;
+    var input = box.querySelector("input");
+    var lista = box.querySelector(".essedi-cerca-risultati");
+    var cercato = pulisci(input.value);
+    // risposta arrivata dopo che il tecnico è uscito dalla ricerca: i dati restano in memoria,
+    // l'elenco resta chiuso finché non rientra nel campo
+    if (daUtente !== true && !box.contains(document.activeElement)) { lista.hidden = true; return; }
+    lista.textContent = "";
+    if (cercato.length < 3) { lista.hidden = true; return; }
+    lista.hidden = false;
+    if (daUtente === true || !elencoSeriali) leggiSeriali(daUtente === true);
+    if (!elencoSeriali || elencoSeriali.righe === undefined) {
+      lista.appendChild(voce("Ricerca in corso…", null));
+      return;
+    }
+    if (elencoSeriali.errore) {
+      lista.appendChild(voce("Ricerca non disponibile in questo momento.", null));
+      lista.appendChild(voce("Riprova", null, function () { aggiornaRisultati(true); input.focus(); }));
+      return;
+    }
+    var trovati = elencoSeriali.righe.filter(function (t) {
+      return pulisci(t.numero_serie).indexOf(cercato) !== -1 || pulisci(t.imei).indexOf(cercato) !== -1;
+    });
+    if (!trovati.length) { lista.appendChild(voce("Nessun ticket con questo seriale o IMEI.", null)); return; }
+    trovati.slice(0, 10).forEach(function (t) {
+      var dettagli = [t.numero_serie || t.imei, t.customer, STATI[t.status] || t.status].filter(Boolean).join(" · ");
+      lista.appendChild(voce("#" + t.name + " " + (t.subject || ""), dettagli, function () { apriTicket(t.name); }));
+    });
+    if (trovati.length > 10) lista.appendChild(voce("Altri " + (trovati.length - 10) + ": scrivi più caratteri.", null));
+  }
+
+  // azione presente = pulsante raggiungibile con Tab e frecce, attivabile con Invio, Spazio o clic
+  function voce(testo, dettagli, azione) {
+    var el = document.createElement(azione ? "button" : "div");
+    el.className = "essedi-cerca-voce" + (azione ? "" : " essedi-cerca-nota");
+    if (azione) {
+      el.type = "button";
+      // il clic del mouse non deve togliere il focus prima di aprire il ticket
+      el.addEventListener("mousedown", function (e) { e.preventDefault(); });
+      el.addEventListener("click", azione);
+    }
+    var t = document.createElement("span");
+    t.textContent = testo;
+    el.appendChild(t);
+    if (dettagli) {
+      var d = document.createElement("small");
+      d.textContent = dettagli;
+      el.appendChild(d);
+    }
+    return el;
+  }
+
+  function sposta(lista, input, passo) {
+    var voci = Array.prototype.slice.call(lista.querySelectorAll("button.essedi-cerca-voce"));
+    if (!voci.length) return;
+    var i = voci.indexOf(document.activeElement);
+    if (i === -1) { (passo > 0 ? voci[0] : voci[voci.length - 1]).focus(); return; }
+    var j = i + passo;
+    if (j < 0) { input.focus(); return; }
+    voci[Math.min(j, voci.length - 1)].focus();
+  }
+
+  function mostraRicerca() {
+    if (document.getElementById(ID_RICERCA)) return;
+    // Intestazione dell'elenco: gruppo dei pulsanti a destra (figlio diretto dell'intestazione;
+    // "header .shrink-0" prenderebbe anche il pulsante della vista, che ha la stessa classe)
+    var destra = document.querySelector("header > div.shrink-0");
+    if (!destra) return;
+    var box = document.createElement("div");
+    box.id = ID_RICERCA;
+    box.className = "essedi-cerca";
+    var input = document.createElement("input");
+    input.type = "search";
+    input.placeholder = "Cerca seriale o IMEI";
+    input.setAttribute("aria-label", "Cerca ticket per numero di serie o IMEI. Frecce o Tab per scegliere un risultato");
+    input.autocomplete = "off";
+    var lista = document.createElement("div");
+    lista.className = "essedi-cerca-risultati";
+    lista.setAttribute("aria-live", "polite");
+    lista.hidden = true;
+    input.addEventListener("input", function () { aggiornaRisultati(true); });
+    input.addEventListener("focus", function () { aggiornaRisultati(true); });
+    // l'elenco si chiude solo quando il focus esce dal riquadro della ricerca
+    box.addEventListener("focusout", function (e) {
+      if (!e.relatedTarget || !box.contains(e.relatedTarget)) lista.hidden = true;
+    });
+    box.addEventListener("keydown", function (e) {
+      e.stopPropagation(); // i tasti della ricerca non devono attivare scorciatoie della pagina
+      if (e.key === "Escape") { input.value = ""; lista.hidden = true; input.focus(); return; }
+      if (e.key === "ArrowDown") { e.preventDefault(); if (lista.hidden) aggiornaRisultati(true); sposta(lista, input, 1); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); sposta(lista, input, -1); return; }
+      if (e.key === "Enter" && e.target === input) {
+        // Invio nel campo apre il primo risultato; sui risultati vale il pulsante scelto
+        var primo = lista.querySelector("button.essedi-cerca-voce");
+        if (primo) { e.preventDefault(); primo.click(); }
+      }
+    });
+    box.appendChild(input);
+    box.appendChild(lista);
+    destra.insertBefore(box, destra.firstChild);
+  }
+
+  function togliRicerca() {
+    var r = document.getElementById(ID_RICERCA);
+    if (r) r.remove();
+  }
+
+  /* ---------- Ciclo ---------- */
+
+  function controlla() {
+    var percorso = location.pathname;
+    var ticket = percorso.match(TICKET_TECNICO);
+    if (ticket) mostraFascia(ticket[1]);
+    else togliFascia();
+    if (ELENCO_TECNICO.test(percorso)) mostraRicerca();
+    else togliRicerca();
+  }
+
+  var programmato = false;
+  function programma() {
+    if (programmato) return;
+    programmato = true;
+    requestAnimationFrame(function () {
+      programmato = false;
+      try { controlla(); } catch (e) { /* mai bloccare la pagina */ }
+    });
+  }
+
+  function avvia() {
+    programma();
+    new MutationObserver(programma).observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("popstate", programma);
+  }
+
+  if (document.body) avvia();
+  else document.addEventListener("DOMContentLoaded", avvia);
+})();
