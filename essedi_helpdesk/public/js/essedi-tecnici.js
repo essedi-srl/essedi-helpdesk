@@ -29,10 +29,17 @@
   var CAMPI_AZIENDA = ["stato_contratto", "livello_contratto", "scadenza_contratto",
     "presa_in_carico", "intervento_onsite", "agente_vendita", "pdf_contratto"];
 
+  // Lettura dal server: una risposta non riuscita è un errore, mai "nessun dato"
   function leggi(url) {
     return fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) { return d ? d.message : null; });
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (d) {
+        if (!d || !Object.prototype.hasOwnProperty.call(d, "message")) throw new Error("risposta vuota");
+        return d.message;
+      });
   }
 
   function valore(doctype, nome, campi) {
@@ -56,29 +63,42 @@
 
   /* ---------- Fascia del contratto ---------- */
 
-  var contratti = {}; // numero ticket -> { quando, dati } (dati undefined = richiesta in corso)
+  // numero ticket -> { quando, dati, errore } (dati undefined = richiesta in corso)
+  var contratti = {};
+  var RIPROVA_ERRORE = 10000; // dopo un errore di lettura si riprova dopo 10 secondi
 
   function leggiContratto(numero) {
     var c = contratti[numero];
-    if (c && (c.dati === undefined || Date.now() - c.quando < DURATA_CACHE)) return;
+    if (c && (c.dati === undefined || Date.now() - c.quando < (c.errore ? RIPROVA_ERRORE : DURATA_CACHE))) return;
     contratti[numero] = { quando: Date.now(), dati: undefined };
     valore("HD Ticket", numero, ["customer"])
       .then(function (t) {
-        var azienda = t && t.customer;
-        if (!azienda) return { azienda: "" };
+        if (!t || typeof t !== "object") throw new Error("ticket non letto");
+        var azienda = t.customer;
+        if (!azienda) return { azienda: "" }; // ticket letto, davvero senza azienda
         return valore("HD Customer", azienda, CAMPI_AZIENDA).then(function (a) {
-          a = a || {};
+          if (!a || typeof a !== "object") throw new Error("azienda non letta");
           a.azienda = azienda;
           return a;
         });
       })
-      .then(function (dati) { contratti[numero] = { quando: Date.now(), dati: dati || null }; programma(); })
-      .catch(function () { contratti[numero] = { quando: Date.now(), dati: null }; });
+      .then(function (dati) { contratti[numero] = { quando: Date.now(), dati: dati }; programma(); })
+      .catch(function () {
+        // lettura fallita: mai "Nessun contratto", che porterebbe a proporre un preventivo
+        contratti[numero] = { quando: Date.now(), dati: { errore: true }, errore: true };
+        programma();
+        setTimeout(programma, RIPROVA_ERRORE + 100);
+      });
   }
 
   function descrivi(d) {
     var stato = d.stato_contratto || "";
     var commerciale = d.agente_vendita ? "Commerciale: " + d.agente_vendita + "." : "";
+    if (d.errore) {
+      return { colore: "grigio", titolo: "Copertura non disponibile",
+        righe: ["Non riesco a leggere il contratto in questo momento: riprovo tra pochi secondi. " +
+          "Prima di parlare di preventivo, controlla la scheda dell'azienda."] };
+    }
     if (!d.azienda) {
       return { colore: "grigio", titolo: "Azienda non indicata",
         righe: ["Collega il ticket a un'azienda per vedere il contratto."] };
@@ -89,9 +109,16 @@
       if (d.intervento_onsite) tempi.push("intervento on site " + d.intervento_onsite);
       var righe = [tempi.length ? "Tempi: " + tempi.join(", ") + "." : "Tempi: quelli standard Essedi."];
       var giorni = giorniA(d.scadenza_contratto);
+      if (giorni !== null && giorni < 0) {
+        // ancora "Attivo" sulla scheda ma già scaduto: la copia oraria non l'ha ancora aggiornato
+        return { colore: "rosso", titolo: "Contratto scaduto il " + data(d.scadenza_contratto),
+          righe: ["Intervento a preventivo, salvo rinnovo: verificalo con il commerciale." +
+            (commerciale ? " " + commerciale : "")] };
+      }
       if (giorni !== null && giorni <= GIORNI_AVVISO) {
-        righe.push("Scade il " + data(d.scadenza_contratto) + (giorni <= 0 ? " (oggi)." : ", tra " + giorni +
-          (giorni === 1 ? " giorno." : " giorni.")) + (commerciale ? " " + commerciale : ""));
+        righe.push(giorni === 0 ? "Scade oggi, " + data(d.scadenza_contratto) + "." :
+          "Scade il " + data(d.scadenza_contratto) + ", tra " + giorni + (giorni === 1 ? " giorno." : " giorni."));
+        if (commerciale) righe.push(commerciale);
         return { colore: "arancione", titolo: "Contratto in scadenza" +
           (d.livello_contratto ? ": " + d.livello_contratto : ""), righe: righe };
       }
@@ -164,22 +191,42 @@
 
   /* ---------- Ricerca per seriale o IMEI ---------- */
 
-  var elencoSeriali = null; // { quando, righe } (righe undefined = richiesta in corso)
+  // { quando, righe, errore } (righe undefined = richiesta in corso; errore = non tenuto in memoria)
+  var elencoSeriali = null;
+  var BLOCCO = 2000; // ticket letti per richiesta: si continua finché l'archivio non è finito
 
   function pulisci(s) {
     return String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   }
 
-  function leggiSeriali() {
-    if (elencoSeriali && (elencoSeriali.righe === undefined || Date.now() - elencoSeriali.quando < DURATA_CACHE)) return;
-    elencoSeriali = { quando: Date.now(), righe: undefined };
-    var url = "/api/method/frappe.client.get_list?doctype=HD%20Ticket" +
+  function urlSeriali(inizio) {
+    return "/api/method/frappe.client.get_list?doctype=HD%20Ticket" +
       "&fields=" + encodeURIComponent(JSON.stringify(["name", "subject", "numero_serie", "imei", "customer", "status"])) +
       "&or_filters=" + encodeURIComponent(JSON.stringify([["numero_serie", "is", "set"], ["imei", "is", "set"]])) +
-      "&order_by=" + encodeURIComponent("creation desc") + "&limit_page_length=5000";
-    leggi(url)
-      .then(function (righe) { elencoSeriali = { quando: Date.now(), righe: righe || [] }; aggiornaRisultati(); })
-      .catch(function () { elencoSeriali = { quando: Date.now(), righe: [] }; aggiornaRisultati(); });
+      "&order_by=" + encodeURIComponent("creation desc") +
+      "&limit_start=" + inizio + "&limit_page_length=" + BLOCCO;
+  }
+
+  // Legge tutto l'archivio visibile al tecnico, a blocchi
+  function leggiTutto(inizio, raccolte) {
+    return leggi(urlSeriali(inizio)).then(function (righe) {
+      if (!Array.isArray(righe)) throw new Error("elenco non letto");
+      raccolte = raccolte.concat(righe);
+      return righe.length < BLOCCO ? raccolte : leggiTutto(inizio + BLOCCO, raccolte);
+    });
+  }
+
+  function leggiSeriali(forza) {
+    var e = elencoSeriali;
+    if (e && (e.righe === undefined || (e.errore ? !forza : Date.now() - e.quando < DURATA_CACHE))) return;
+    elencoSeriali = { quando: Date.now(), righe: undefined };
+    leggiTutto(0, [])
+      .then(function (righe) { elencoSeriali = { quando: Date.now(), righe: righe }; aggiornaRisultati(); })
+      .catch(function () {
+        // errore: nessun elenco vuoto in memoria, al prossimo tentativo si rilegge subito
+        elencoSeriali = { quando: Date.now(), righe: [], errore: true };
+        aggiornaRisultati();
+      });
   }
 
   var STATI = { Open: "aperto", Replied: "in attesa del cliente", Resolved: "risolto", Closed: "chiuso" };
@@ -190,7 +237,9 @@
     window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
   }
 
-  function aggiornaRisultati() {
+  // daUtente: true solo per azioni del tecnico (scrive, entra nel campo, "Riprova"),
+  // così dopo un errore si rilegge al tentativo successivo ma mai in un ciclo automatico
+  function aggiornaRisultati(daUtente) {
     var box = document.getElementById(ID_RICERCA);
     if (!box) return;
     var input = box.querySelector("input");
@@ -199,9 +248,14 @@
     lista.textContent = "";
     if (cercato.length < 3) { lista.hidden = true; return; }
     lista.hidden = false;
-    leggiSeriali();
+    if (daUtente === true || !elencoSeriali) leggiSeriali(daUtente === true);
     if (!elencoSeriali || elencoSeriali.righe === undefined) {
       lista.appendChild(voce("Ricerca in corso…", null));
+      return;
+    }
+    if (elencoSeriali.errore) {
+      lista.appendChild(voce("Ricerca non disponibile in questo momento.", null));
+      lista.appendChild(voce("Riprova", null, function () { aggiornaRisultati(true); input.focus(); }));
       return;
     }
     var trovati = elencoSeriali.righe.filter(function (t) {
@@ -210,17 +264,20 @@
     if (!trovati.length) { lista.appendChild(voce("Nessun ticket con questo seriale o IMEI.", null)); return; }
     trovati.slice(0, 10).forEach(function (t) {
       var dettagli = [t.numero_serie || t.imei, t.customer, STATI[t.status] || t.status].filter(Boolean).join(" · ");
-      lista.appendChild(voce("#" + t.name + " " + (t.subject || ""), dettagli, t.name));
+      lista.appendChild(voce("#" + t.name + " " + (t.subject || ""), dettagli, function () { apriTicket(t.name); }));
     });
     if (trovati.length > 10) lista.appendChild(voce("Altri " + (trovati.length - 10) + ": scrivi più caratteri.", null));
   }
 
-  function voce(testo, dettagli, numero) {
-    var el = document.createElement(numero ? "button" : "div");
-    el.className = "essedi-cerca-voce" + (numero ? "" : " essedi-cerca-nota");
-    if (numero) {
+  // azione presente = pulsante raggiungibile con Tab e frecce, attivabile con Invio, Spazio o clic
+  function voce(testo, dettagli, azione) {
+    var el = document.createElement(azione ? "button" : "div");
+    el.className = "essedi-cerca-voce" + (azione ? "" : " essedi-cerca-nota");
+    if (azione) {
       el.type = "button";
-      el.addEventListener("mousedown", function (e) { e.preventDefault(); apriTicket(numero); });
+      // il clic del mouse non deve togliere il focus prima di aprire il ticket
+      el.addEventListener("mousedown", function (e) { e.preventDefault(); });
+      el.addEventListener("click", azione);
     }
     var t = document.createElement("span");
     t.textContent = testo;
@@ -233,10 +290,21 @@
     return el;
   }
 
+  function sposta(lista, input, passo) {
+    var voci = Array.prototype.slice.call(lista.querySelectorAll("button.essedi-cerca-voce"));
+    if (!voci.length) return;
+    var i = voci.indexOf(document.activeElement);
+    if (i === -1) { (passo > 0 ? voci[0] : voci[voci.length - 1]).focus(); return; }
+    var j = i + passo;
+    if (j < 0) { input.focus(); return; }
+    voci[Math.min(j, voci.length - 1)].focus();
+  }
+
   function mostraRicerca() {
     if (document.getElementById(ID_RICERCA)) return;
-    // Intestazione dell'elenco: gruppo dei pulsanti a destra
-    var destra = document.querySelector("header .shrink-0");
+    // Intestazione dell'elenco: gruppo dei pulsanti a destra (figlio diretto dell'intestazione;
+    // "header .shrink-0" prenderebbe anche il pulsante della vista, che ha la stessa classe)
+    var destra = document.querySelector("header > div.shrink-0");
     if (!destra) return;
     var box = document.createElement("div");
     box.id = ID_RICERCA;
@@ -244,19 +312,27 @@
     var input = document.createElement("input");
     input.type = "search";
     input.placeholder = "Cerca seriale o IMEI";
-    input.setAttribute("aria-label", "Cerca ticket per numero di serie o IMEI");
+    input.setAttribute("aria-label", "Cerca ticket per numero di serie o IMEI. Frecce o Tab per scegliere un risultato");
     input.autocomplete = "off";
     var lista = document.createElement("div");
     lista.className = "essedi-cerca-risultati";
+    lista.setAttribute("aria-live", "polite");
     lista.hidden = true;
-    input.addEventListener("input", aggiornaRisultati);
-    input.addEventListener("focus", aggiornaRisultati);
-    input.addEventListener("blur", function () { lista.hidden = true; });
-    input.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { input.value = ""; lista.hidden = true; }
-      if (e.key === "Enter") {
+    input.addEventListener("input", function () { aggiornaRisultati(true); });
+    input.addEventListener("focus", function () { aggiornaRisultati(true); });
+    // l'elenco si chiude solo quando il focus esce dal riquadro della ricerca
+    box.addEventListener("focusout", function (e) {
+      if (!e.relatedTarget || !box.contains(e.relatedTarget)) lista.hidden = true;
+    });
+    box.addEventListener("keydown", function (e) {
+      e.stopPropagation(); // i tasti della ricerca non devono attivare scorciatoie della pagina
+      if (e.key === "Escape") { input.value = ""; lista.hidden = true; input.focus(); return; }
+      if (e.key === "ArrowDown") { e.preventDefault(); if (lista.hidden) aggiornaRisultati(true); sposta(lista, input, 1); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); sposta(lista, input, -1); return; }
+      if (e.key === "Enter" && e.target === input) {
+        // Invio nel campo apre il primo risultato; sui risultati vale il pulsante scelto
         var primo = lista.querySelector("button.essedi-cerca-voce");
-        if (primo) primo.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        if (primo) { e.preventDefault(); primo.click(); }
       }
     });
     box.appendChild(input);
