@@ -369,12 +369,13 @@
   // l'etichetta data-essedi-ruolo; colori ed etichette sono in essedi.css.
   // Il ruolo si decide solo da dati sicuri, mai dal nome visualizzato:
   //  - ogni mail è in una riga con id "email:<codice della Communication>"; il mittente
-  //    (email) si legge dalla Communication ed è un tecnico se è tra gli HD Agent, ex
-  //    tecnici compresi;
+  //    (email) si legge dalla stessa fonte della conversazione ed è un tecnico se è tra
+  //    gli HD Agent, ex tecnici compresi;
   //  - le note interne sono nelle righe con id "comment:<codice>".
   // Se un dato manca (lista non letta, mail nuova non ancora riletta, riga senza id) la
   // scheda resta neutra, bianca come in Helpdesk. Dopo un errore di lettura si riprova
-  // da soli dopo 10 secondi; una mail che compare dopo la lettura fa rileggere i mittenti.
+  // da soli dopo 10 secondi; una mail che compare dopo la lettura fa rileggere i mittenti
+  // (subito, o allo scadere dei 5 secondi se l'ultima lettura è troppo recente).
   var RIPROVA_MITTENTI = 5000; // rilettura dei mittenti al massimo ogni 5 secondi
 
   // { stato: "in corso" | "pronto" | "errore", quando, dati }
@@ -405,17 +406,44 @@
       });
   }
 
+  // Mittenti delle mail del ticket: { codice della Communication: email }. Si usa la stessa
+  // lettura della conversazione di Helpdesk, che controlla il permesso sul ticket: un
+  // tecnico non ha il permesso di leggere le Communication direttamente (get_list ne
+  // restituisce zero). Le mail arrivano a pagine: si leggono tutte.
+  function mailDelTicket(numero) {
+    var base = "/api/method/frappe.desk.form.activity.";
+    var ticket = "doctype=" + encodeURIComponent("HD Ticket") + "&name=" + encodeURIComponent(numero);
+    var dati = {};
+    function aggiungi(risposta, letti) {
+      ((risposta && risposta.activities) || []).forEach(function (a) {
+        if (a.type === "email" && a.data && a.data.name) dati[a.data.name] = String(a.data.sender || "").toLowerCase();
+      });
+      var n = Object.keys(dati).length;
+      if (!risposta || !risposta.has_more_emails || n <= letti) return dati;
+      return leggi(base + "get_more_email_activities?" + ticket + "&start=" + n)
+        .then(function (altre) { return aggiungi(altre, n); });
+    }
+    return leggi(base + "get_activity_timeline?" + ticket +
+      "&visible_types=" + encodeURIComponent(JSON.stringify(["email"])))
+      .then(function (risposta) { return aggiungi(risposta, 0); });
+  }
+
   function leggiMittenti(numero, forza) {
     var voce = mittenti[numero] || { stato: null };
-    if (!(serve(voce) || (forza && voce.stato === "pronto" && Date.now() - voce.quando >= RIPROVA_MITTENTI))) return;
+    if (forza && voce.stato === "pronto") {
+      // Mail ancora da classificare: si rilegge, ma al massimo ogni RIPROVA_MITTENTI.
+      // Se l'attesa non è finita, si ricontrolla allo scadere, anche a pagina ferma.
+      var attesa = RIPROVA_MITTENTI - (Date.now() - voce.quando);
+      if (attesa > 0) {
+        if (!voce.ricontrollo) {
+          voce.ricontrollo = setTimeout(function () { voce.ricontrollo = null; programma(); }, attesa + 50);
+        }
+        return;
+      }
+    } else if (!serve(voce)) return;
     mittenti[numero] = { stato: "in corso", quando: Date.now(), dati: voce.dati };
-    leggi("/api/method/frappe.client.get_list?doctype=Communication" +
-      "&fields=" + encodeURIComponent(JSON.stringify(["name", "sender"])) +
-      "&filters=" + encodeURIComponent(JSON.stringify({ reference_doctype: "HD Ticket", reference_name: numero })) +
-      "&limit_page_length=0")
-      .then(function (righe) {
-        var dati = {};
-        (righe || []).forEach(function (r) { if (r.name) dati[r.name] = String(r.sender || "").toLowerCase(); });
+    mailDelTicket(numero)
+      .then(function (dati) {
         mittenti[numero] = { stato: "pronto", quando: Date.now(), dati: dati };
         programma();
       })

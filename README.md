@@ -122,12 +122,16 @@ il codice di Helpdesk resta intatto e aggiornabile.
     chiude. L'elenco si apre solo mentre il focus è nella ricerca;
   - nella conversazione del ticket ogni scheda prende `data-essedi` solo da dati sicuri, mai
     dal nome visualizzato: la riga di una mail ha l'id `email:<Communication>`, il mittente si
-    legge dalla Communication ed è «tecnico» se la sua email è tra gli HD Agent (ex tecnici
+    legge con la stessa lettura della conversazione di Helpdesk
+    (`frappe.desk.form.activity.get_activity_timeline`, tutte le pagine di mail), che
+    controlla il permesso sul ticket: un tecnico non può leggere le Communication con
+    `get_list`. È «tecnico» se la sua email è tra gli HD Agent (ex tecnici
     compresi), altrimenti «cliente»; la riga di una nota interna ha l'id `comment:<codice>`
     («nota»). Accanto al nome compare l'etichetta «Essedi», «Cliente» o «Nota interna». Se
     un dato manca la scheda resta neutra, bianca come in Helpdesk; dopo un errore di lettura
     si riprova da soli dopo 10 secondi, e una mail comparsa dopo la lettura fa rileggere i
-    mittenti (al massimo ogni 5 secondi);
+    mittenti (al massimo ogni 5 secondi: se l'ultima lettura è troppo recente, la
+    rilettura parte allo scadere, anche a pagina ferma);
   - se il tecnico non ha mai scelto il filtro delle risposte pronte, la finestra parte da
     «Tutti» invece che dalle sole risposte personali (chiave `saved-replies-filter` nella
     memoria del browser).
