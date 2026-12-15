@@ -80,7 +80,9 @@ il codice di Helpdesk resta intatto e aggiornabile.
     nasconde il campo di risposta, se la pagina era aperta da prima, e mette una riga che
     invita ad aprire un nuovo ticket citando il numero. Lo stesso metodo dice quali mittenti
     sono tecnici: accanto al loro nome compare «– Assistenza Essedi» e la loro scheda prende
-    `data-essedi="tecnico"` (fondo grigio-azzurro e barra scura a sinistra, in `essedi.css`);
+    `data-essedi="tecnico"` (fondo grigio-azzurro e barra scura a sinistra, in `essedi.css`).
+    Se nella conversazione compaiono messaggi nuovi a pagina aperta, lo stato si rilegge (al
+    massimo ogni 3 secondi); dopo un errore di lettura si riprova da soli dopo 10 secondi;
   - un indirizzo del ticket senza zeri (`/my-tickets/15`) diventa `/my-tickets/0015`: lo fa
     lo script che `style.py` mette nella testa della pagina, perché l'app di Helpdesk legge
     l'indirizzo appena parte;
@@ -118,11 +120,14 @@ il codice di Helpdesk resta intatto e aggiornabile.
     compare «Ricerca non disponibile» con «Riprova», e il tentativo successivo rilegge.
     Tab o frecce scelgono un risultato, Invio lo apre (dal campo apre il primo), Esc
     chiude. L'elenco si apre solo mentre il focus è nella ricerca;
-  - nella conversazione del ticket ogni scheda prende `data-essedi`: «tecnico» se il mittente
-    è tra i tecnici dell'Helpdesk (lista HD Agent, ex tecnici compresi; si confronta l'email
-    o, se la pagina non la mostra, il nome), «cliente» altrimenti, «nota» per le note interne
-    (schede senza mail). Accanto al nome compare l'etichetta «Essedi», «Cliente» o «Nota
-    interna». Se la lista dei tecnici non si legge, le schede restano bianche come in Helpdesk;
+  - nella conversazione del ticket ogni scheda prende `data-essedi` solo da dati sicuri, mai
+    dal nome visualizzato: la riga di una mail ha l'id `email:<Communication>`, il mittente si
+    legge dalla Communication ed è «tecnico» se la sua email è tra gli HD Agent (ex tecnici
+    compresi), altrimenti «cliente»; la riga di una nota interna ha l'id `comment:<codice>`
+    («nota»). Accanto al nome compare l'etichetta «Essedi», «Cliente» o «Nota interna». Se
+    un dato manca la scheda resta neutra, bianca come in Helpdesk; dopo un errore di lettura
+    si riprova da soli dopo 10 secondi, e una mail comparsa dopo la lettura fa rileggere i
+    mittenti (al massimo ogni 5 secondi);
   - se il tecnico non ha mai scelto il filtro delle risposte pronte, la finestra parte da
     «Tutti» invece che dalle sole risposte personali (chiave `saved-replies-filter` nella
     memoria del browser).

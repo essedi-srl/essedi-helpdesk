@@ -462,19 +462,53 @@
     colonna.insertBefore(box, colonna.firstChild);
   }
 
-  // Stato del ticket per il cliente: chiuso o no, e chi tra i mittenti è un tecnico
+  // Messaggi presenti nella conversazione (ognuno ha il mittente con l'attributo email)
+  function contaMessaggi() {
+    return document.querySelectorAll("section.flex-1 [email]").length;
+  }
+
+  // Stato del ticket per il cliente: chiuso o no, e chi tra i mittenti è un tecnico.
+  // Si ricorda quanti messaggi c'erano al momento della lettura (visti): se ne compaiono
+  // altri, per esempio la prima risposta di Essedi a pagina aperta, lo stato si rilegge
+  // (vedi aggiornaStato). Dopo un errore si riprova da soli dopo 10 secondi.
+  var RIPROVA_STATO = 10000;
+  var RILETTURA_MINIMA = 3000;
   function leggiStato(numero) {
     if (Object.prototype.hasOwnProperty.call(stati, numero)) return;
     stati[numero] = undefined; // richiesta in corso
+    var visti = contaMessaggi();
+    function errore() {
+      stati[numero] = { chiuso: false, tecnici: [], visti: visti, quando: Date.now(), errore: true };
+      setTimeout(function () {
+        if (stati[numero] && stati[numero].errore) { delete stati[numero]; programma(); }
+      }, RIPROVA_STATO);
+    }
     fetch("/api/method/essedi_helpdesk.api.stato_ticket?ticket=" + encodeURIComponent(numero), {
       credentials: "same-origin", headers: { Accept: "application/json" }
     })
-      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(function (d) {
-        stati[numero] = (d && d.message) || { chiuso: false, tecnici: [] };
+        if (!d || !d.message) throw new Error("risposta vuota");
+        var s = d.message;
+        s.visti = visti;
+        s.quando = Date.now();
+        stati[numero] = s;
         programma();
       })
-      .catch(function () { stati[numero] = { chiuso: false, tecnici: [] }; });
+      .catch(errore);
+  }
+
+  // Nuovi messaggi dopo l'ultima lettura: lo stato si rilegge, al massimo ogni 3 secondi
+  function aggiornaStato(numero) {
+    var s = stati[numero];
+    if (!s || s.errore || contaMessaggi() <= s.visti) return;
+    var attesa = RILETTURA_MINIMA - (Date.now() - s.quando);
+    if (attesa > 0) {
+      if (!s.attesa) { s.attesa = true; setTimeout(programma, attesa + 50); }
+      return;
+    }
+    delete stati[numero];
+    leggiStato(numero);
   }
 
   // Dopo "Chiudi" o un messaggio rifiutato lo stato va riletto
@@ -659,6 +693,7 @@
     if (ticket) {
       mostraRiquadro(ticket[1]);
       leggiStato(ticket[1]);
+      aggiornaStato(ticket[1]);
       var stato = stati[ticket[1]];
       if (stato) {
         mostraChiuso(ticket[1], stato);

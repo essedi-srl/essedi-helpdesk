@@ -367,46 +367,99 @@
   // Helpdesk disegna tutti i messaggi con la stessa scheda bianca. Qui ogni scheda prende
   // l'attributo data-essedi ("tecnico", "cliente" o "nota") e il nome del mittente
   // l'etichetta data-essedi-ruolo; colori ed etichette sono in essedi.css.
-  // Un mittente è un tecnico se la sua email (o, se la pagina non la mostra, il suo nome)
-  // è tra i tecnici dell'Helpdesk, ex tecnici compresi. Le schede senza mail (iframe)
-  // sono note interne. Se la lista dei tecnici non si legge, le schede restano come sono.
-  var tecnici = null; // { quando, email: {}, nomi: {} } (email undefined = richiesta in corso)
+  // Il ruolo si decide solo da dati sicuri, mai dal nome visualizzato:
+  //  - ogni mail è in una riga con id "email:<codice della Communication>"; il mittente
+  //    (email) si legge dalla Communication ed è un tecnico se è tra gli HD Agent, ex
+  //    tecnici compresi;
+  //  - le note interne sono nelle righe con id "comment:<codice>".
+  // Se un dato manca (lista non letta, mail nuova non ancora riletta, riga senza id) la
+  // scheda resta neutra, bianca come in Helpdesk. Dopo un errore di lettura si riprova
+  // da soli dopo 10 secondi; una mail che compare dopo la lettura fa rileggere i mittenti.
+  var RIPROVA_MITTENTI = 5000; // rilettura dei mittenti al massimo ogni 5 secondi
+
+  // { stato: "in corso" | "pronto" | "errore", quando, dati }
+  var elencoTecnici = { stato: null };
+  var mittenti = {}; // numero ticket -> { stato, quando, dati: { codice: email } }
+
+  function serve(voce, durata) {
+    if (!voce.stato) return true;
+    if (voce.stato === "in corso") return false;
+    if (voce.stato === "errore") return Date.now() - voce.quando >= RIPROVA_ERRORE;
+    return durata !== undefined && Date.now() - voce.quando >= durata;
+  }
 
   function leggiTecnici() {
-    if (tecnici && (tecnici.email === undefined || Date.now() - tecnici.quando < (tecnici.errore ? RIPROVA_ERRORE : DURATA_CACHE * 10))) return;
-    tecnici = { quando: Date.now(), email: undefined };
+    if (!serve(elencoTecnici, DURATA_CACHE * 10)) return;
+    elencoTecnici = { stato: "in corso", quando: Date.now(), dati: elencoTecnici.dati };
     leggi("/api/method/frappe.client.get_list?doctype=" + encodeURIComponent("HD Agent") +
-      "&fields=" + encodeURIComponent(JSON.stringify(["name", "agent_name"])) + "&limit_page_length=0")
+      "&fields=" + encodeURIComponent(JSON.stringify(["name"])) + "&limit_page_length=0")
       .then(function (righe) {
-        var email = {}, nomi = {};
-        (righe || []).forEach(function (r) {
-          if (r.name) email[String(r.name).toLowerCase()] = true;
-          if (r.agent_name) nomi[String(r.agent_name).trim().toLowerCase()] = true;
-        });
-        tecnici = { quando: Date.now(), email: email, nomi: nomi };
+        var email = {};
+        (righe || []).forEach(function (r) { if (r.name) email[String(r.name).toLowerCase()] = true; });
+        elencoTecnici = { stato: "pronto", quando: Date.now(), dati: email };
         programma();
       })
-      .catch(function () { tecnici = { quando: Date.now(), email: undefined, errore: true }; });
+      .catch(function () {
+        elencoTecnici = { stato: "errore", quando: Date.now(), dati: elencoTecnici.dati };
+        setTimeout(programma, RIPROVA_ERRORE + 200);
+      });
+  }
+
+  function leggiMittenti(numero, forza) {
+    var voce = mittenti[numero] || { stato: null };
+    if (!(serve(voce) || (forza && voce.stato === "pronto" && Date.now() - voce.quando >= RIPROVA_MITTENTI))) return;
+    mittenti[numero] = { stato: "in corso", quando: Date.now(), dati: voce.dati };
+    leggi("/api/method/frappe.client.get_list?doctype=Communication" +
+      "&fields=" + encodeURIComponent(JSON.stringify(["name", "sender"])) +
+      "&filters=" + encodeURIComponent(JSON.stringify({ reference_doctype: "HD Ticket", reference_name: numero })) +
+      "&limit_page_length=0")
+      .then(function (righe) {
+        var dati = {};
+        (righe || []).forEach(function (r) { if (r.name) dati[r.name] = String(r.sender || "").toLowerCase(); });
+        mittenti[numero] = { stato: "pronto", quando: Date.now(), dati: dati };
+        programma();
+      })
+      .catch(function () {
+        mittenti[numero] = { stato: "errore", quando: Date.now(), dati: voce.dati };
+        setTimeout(programma, RIPROVA_ERRORE + 200);
+      });
+  }
+
+  // Indirizzo puro da un mittente come "Mario Rossi <mario@esempio.it>"
+  function indirizzo(mittente) {
+    var m = /<([^>]+)>/.exec(mittente || "");
+    return (m ? m[1] : mittente || "").trim().toLowerCase();
   }
 
   var ETICHETTE = { tecnico: "Essedi", cliente: "Cliente", nota: "Nota interna" };
 
-  function segnaConversazione() {
+  function ruolo(scheda, numero) {
+    var riga = scheda.closest("[id^='email:'], [id^='comment:']");
+    if (!riga) return null;
+    if (riga.id.indexOf("comment:") === 0) return "nota";
+    var codice = riga.id.slice("email:".length);
+    var voce = mittenti[numero];
+    if (!voce || !voce.dati || !Object.prototype.hasOwnProperty.call(voce.dati, codice)) {
+      leggiMittenti(numero, true); // mail arrivata dopo l'ultima lettura
+      return null;
+    }
+    var email = indirizzo(voce.dati[codice]);
+    if (!email || !elencoTecnici.dati) return null;
+    return elencoTecnici.dati[email] ? "tecnico" : "cliente";
+  }
+
+  function segnaConversazione(numero) {
     leggiTecnici();
-    if (!tecnici || !tecnici.email) return;
+    leggiMittenti(numero);
     var schede = document.querySelectorAll(".timeline-card");
     for (var i = 0; i < schede.length; i++) {
       var scheda = schede[i];
       var nome = scheda.querySelector("span.truncate.font-medium") || scheda.querySelector("span.font-medium");
-      var tipo;
-      if (!scheda.querySelector("iframe")) {
-        tipo = "nota";
-      } else {
-        var riga = scheda.closest(".activity") || scheda.parentNode;
-        var conEmail = riga && riga.querySelector("[email]");
-        var email = conEmail ? (conEmail.getAttribute("email") || "").toLowerCase() : "";
-        var testo = nome ? nome.textContent.trim().toLowerCase() : "";
-        tipo = (email ? tecnici.email[email] : tecnici.nomi[testo]) ? "tecnico" : "cliente";
+      var tipo = ruolo(scheda, numero);
+      if (!tipo) {
+        scheda.removeAttribute("data-essedi");
+        if (nome) nome.removeAttribute("data-essedi-ruolo");
+        continue;
       }
       if (scheda.getAttribute("data-essedi") !== tipo) scheda.setAttribute("data-essedi", tipo);
       if (nome && nome.getAttribute("data-essedi-ruolo") !== ETICHETTE[tipo]) nome.setAttribute("data-essedi-ruolo", ETICHETTE[tipo]);
@@ -429,7 +482,7 @@
   function controlla() {
     var percorso = location.pathname;
     var ticket = percorso.match(TICKET_TECNICO);
-    if (ticket) { mostraFascia(ticket[1]); segnaConversazione(); }
+    if (ticket) { mostraFascia(ticket[1]); segnaConversazione(ticket[1]); }
     else togliFascia();
     if (ELENCO_TECNICO.test(percorso)) mostraRicerca();
     else togliRicerca();
