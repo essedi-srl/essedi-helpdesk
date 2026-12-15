@@ -241,3 +241,72 @@ button.essedi-cerca-voce:focus-visible { box-shadow: inset 0 0 0 2px var(--outli
 .essedi-cerca-voce span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .essedi-cerca-voce small { font-size: 12px; color: var(--ink-gray-5, #7c7c7c); }
 .essedi-cerca-nota { color: var(--ink-gray-5, #7c7c7c); }
+
+/*
+ * Conversazione del ticket: chi scrive si riconosce a colpo d'occhio.
+ * Gli script mettono data-essedi sulla scheda del messaggio ("tecnico", "cliente", "nota")
+ * e, lato tecnici, data-essedi-ruolo sul nome del mittente (etichetta accanto al nome).
+ * Colori della guida UI: accento scuro #1c2333 per Essedi, grigi neutri per il resto.
+ *  - risposta di Essedi: fondo grigio-azzurro chiaro e barra scura a sinistra;
+ *  - messaggio del cliente: scheda bianca, come oggi;
+ *  - nota interna (solo tecnici): bordo tratteggiato, perché il cliente non la vede.
+ * Il testo delle mail è in un riquadro trasparente, quindi il fondo si vede anche sotto.
+ * Se Helpdesk cambia queste schede, le regole smettono di agire e torna la scheda bianca.
+ */
+:root:not([data-theme="dark"]) .timeline-card[data-essedi="tecnico"],
+:root:not([data-theme="dark"]) section.flex-1 div.rounded-5[data-essedi="tecnico"] {
+  background: #f3f5f9;
+  border-color: #d9dde5;
+  box-shadow: inset 3px 0 0 #1c2333;
+}
+:root:not([data-theme="dark"]) section.flex-1 div.rounded-5[data-essedi="tecnico"] {
+  /* nel portale la scheda ha anche un'ombra leggera: la teniamo */
+  box-shadow: inset 3px 0 0 #1c2333, 0 1px 3px rgba(28, 35, 51, 0.1);
+}
+:root:not([data-theme="dark"]) .timeline-card[data-essedi="tecnico"] hr {
+  border-color: #dfe3ea;
+}
+:root:not([data-theme="dark"]) .timeline-card[data-essedi="nota"] {
+  background: #fafafa;
+  border-style: dashed;
+  border-color: #b9bec8;
+}
+:root:not([data-theme="dark"]) .timeline-card[data-essedi="tecnico"] [data-essedi-ruolo] {
+  color: #1c1f26;
+}
+
+/* Etichetta accanto al nome del mittente (solo lato tecnici) */
+[data-essedi-ruolo]::after {
+  content: attr(data-essedi-ruolo);
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  vertical-align: 1px;
+  background: #f0f1f4;
+  color: #6b7280;
+}
+.timeline-card[data-essedi="tecnico"] [data-essedi-ruolo]::after {
+  background: #1c2333;
+  color: #ffffff;
+}
+.timeline-card[data-essedi="nota"] [data-essedi-ruolo]::after {
+  background: transparent;
+  border: 1px dashed #b9bec8;
+  line-height: 16px;
+}
+
+/*
+ * Esempi in inglese dentro le caselle di risposta dei tecnici ("Hi John, ..."): sono scritti
+ * fissi nel codice di Helpdesk e l'editor li mostra dall'attributo data-placeholder.
+ * Si cambia solo il testo mostrato, non l'editor. Se Helpdesk cambia gli esempi, tornano quelli inglesi.
+ */
+.ProseMirror p.is-editor-empty[data-placeholder^="Hi John"]::before {
+  content: "Scrivi la risposta al cliente…" !important;
+}
+.ProseMirror p.is-editor-empty[data-placeholder^="@John"]::before {
+  content: "Scrivi una nota interna: il cliente non la vede. Con @ avvisi un collega…" !important;
+}

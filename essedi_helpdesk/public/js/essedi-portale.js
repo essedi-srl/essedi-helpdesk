@@ -524,13 +524,39 @@
     colonna.appendChild(box);
   }
 
-  // Nella conversazione il cliente vede solo il nome del tecnico ("Toby")
+  // Il testo di ogni messaggio è in un riquadro (iframe) con il fondo bianco: sulla scheda
+  // colorata delle risposte di Essedi resterebbe un rettangolo bianco. Si rende trasparente,
+  // anche quando Helpdesk ricarica il riquadro.
+  function sfondoTrasparente(riquadro) {
+    try {
+      var d = riquadro.contentDocument;
+      if (d && d.body) {
+        d.documentElement.style.background = "transparent";
+        d.body.style.background = "transparent";
+      }
+    } catch (e) { /* riquadro non leggibile: resta bianco */ }
+    if (!riquadro.essediSfondo) {
+      riquadro.essediSfondo = true;
+      riquadro.addEventListener("load", function () { sfondoTrasparente(riquadro); });
+    }
+  }
+
+  // Nella conversazione il cliente vede solo il nome del tecnico ("Toby"): si aggiunge
+  // "Assistenza Essedi" e la scheda del messaggio prende data-essedi="tecnico" (colore e
+  // barra a sinistra in essedi.css), così le risposte di Essedi si distinguono a colpo d'occhio.
   function nomiTecnici(stato) {
     var tecnici = (stato.tecnici || []).map(function (t) { return t.toLowerCase(); });
     if (!tecnici.length) return;
     var mittenti = document.querySelectorAll("section.flex-1 [email]");
     for (var i = 0; i < mittenti.length; i++) {
-      if (tecnici.indexOf((mittenti[i].getAttribute("email") || "").toLowerCase()) === -1) continue;
+      var tecnico = tecnici.indexOf((mittenti[i].getAttribute("email") || "").toLowerCase()) !== -1;
+      var scheda = mittenti[i].closest("div.rounded-5");
+      if (scheda && scheda.getAttribute("data-essedi") !== (tecnico ? "tecnico" : "cliente")) {
+        scheda.setAttribute("data-essedi", tecnico ? "tecnico" : "cliente");
+      }
+      if (!tecnico) continue;
+      var testoMail = scheda && scheda.querySelector("iframe");
+      if (testoMail) sfondoTrasparente(testoMail);
       var nome = mittenti[i].querySelector("span.truncate") || mittenti[i].querySelector("span");
       if (!nome || !nome.textContent.trim()) continue;
       if (nome.textContent.indexOf(SUFFISSO_TECNICO) === -1) nome.textContent = nome.textContent.trim() + SUFFISSO_TECNICO;

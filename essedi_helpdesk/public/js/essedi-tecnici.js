@@ -362,12 +362,74 @@
     if (r) r.remove();
   }
 
+  /* ---------- Conversazione: cliente, tecnico, nota interna ---------- */
+
+  // Helpdesk disegna tutti i messaggi con la stessa scheda bianca. Qui ogni scheda prende
+  // l'attributo data-essedi ("tecnico", "cliente" o "nota") e il nome del mittente
+  // l'etichetta data-essedi-ruolo; colori ed etichette sono in essedi.css.
+  // Un mittente è un tecnico se la sua email (o, se la pagina non la mostra, il suo nome)
+  // è tra i tecnici dell'Helpdesk, ex tecnici compresi. Le schede senza mail (iframe)
+  // sono note interne. Se la lista dei tecnici non si legge, le schede restano come sono.
+  var tecnici = null; // { quando, email: {}, nomi: {} } (email undefined = richiesta in corso)
+
+  function leggiTecnici() {
+    if (tecnici && (tecnici.email === undefined || Date.now() - tecnici.quando < (tecnici.errore ? RIPROVA_ERRORE : DURATA_CACHE * 10))) return;
+    tecnici = { quando: Date.now(), email: undefined };
+    leggi("/api/method/frappe.client.get_list?doctype=" + encodeURIComponent("HD Agent") +
+      "&fields=" + encodeURIComponent(JSON.stringify(["name", "agent_name"])) + "&limit_page_length=0")
+      .then(function (righe) {
+        var email = {}, nomi = {};
+        (righe || []).forEach(function (r) {
+          if (r.name) email[String(r.name).toLowerCase()] = true;
+          if (r.agent_name) nomi[String(r.agent_name).trim().toLowerCase()] = true;
+        });
+        tecnici = { quando: Date.now(), email: email, nomi: nomi };
+        programma();
+      })
+      .catch(function () { tecnici = { quando: Date.now(), email: undefined, errore: true }; });
+  }
+
+  var ETICHETTE = { tecnico: "Essedi", cliente: "Cliente", nota: "Nota interna" };
+
+  function segnaConversazione() {
+    leggiTecnici();
+    if (!tecnici || !tecnici.email) return;
+    var schede = document.querySelectorAll(".timeline-card");
+    for (var i = 0; i < schede.length; i++) {
+      var scheda = schede[i];
+      var nome = scheda.querySelector("span.truncate.font-medium") || scheda.querySelector("span.font-medium");
+      var tipo;
+      if (!scheda.querySelector("iframe")) {
+        tipo = "nota";
+      } else {
+        var riga = scheda.closest(".activity") || scheda.parentNode;
+        var conEmail = riga && riga.querySelector("[email]");
+        var email = conEmail ? (conEmail.getAttribute("email") || "").toLowerCase() : "";
+        var testo = nome ? nome.textContent.trim().toLowerCase() : "";
+        tipo = (email ? tecnici.email[email] : tecnici.nomi[testo]) ? "tecnico" : "cliente";
+      }
+      if (scheda.getAttribute("data-essedi") !== tipo) scheda.setAttribute("data-essedi", tipo);
+      if (nome && nome.getAttribute("data-essedi-ruolo") !== ETICHETTE[tipo]) nome.setAttribute("data-essedi-ruolo", ETICHETTE[tipo]);
+    }
+  }
+
+  /* ---------- Risposte pronte: si parte da "Tutti" ---------- */
+
+  // La finestra delle risposte pronte mostra all'inizio solo quelle personali (filtro
+  // salvato nel browser, chiave "saved-replies-filter"), e quelle comuni sembrano sparite.
+  // Se il tecnico non ha ancora scelto un filtro, si parte da "Tutti"; la sua scelta poi resta.
+  try {
+    if (window.localStorage && localStorage.getItem("saved-replies-filter") === null) {
+      localStorage.setItem("saved-replies-filter", "All");
+    }
+  } catch (e) { /* browser senza memoria locale: resta il filtro di Helpdesk */ }
+
   /* ---------- Ciclo ---------- */
 
   function controlla() {
     var percorso = location.pathname;
     var ticket = percorso.match(TICKET_TECNICO);
-    if (ticket) mostraFascia(ticket[1]);
+    if (ticket) { mostraFascia(ticket[1]); segnaConversazione(); }
     else togliFascia();
     if (ELENCO_TECNICO.test(percorso)) mostraRicerca();
     else togliRicerca();
