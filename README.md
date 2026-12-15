@@ -11,8 +11,11 @@ il codice di Helpdesk resta intatto e aggiornabile.
   frappe-ui. Le regole su elementi specifici, descritte nel file, sono poche: logo intero
   nella barra laterale, colori dei pallini degli stati, elenco ticket del cliente leggibile
   su schermi stretti (l'oggetto si restringe, sul telefono la colonna Creato si nasconde),
-  nome del contatto che va a capo nei dettagli del ticket e bordo dei campi obbligatori
-  mancanti. Ognuna smette semplicemente di agire se Helpdesk cambia quell'elemento.
+  nome del contatto che va a capo nei dettagli del ticket, bordo dei campi obbligatori
+  mancanti, colori della conversazione (risposte di Essedi con fondo grigio-azzurro e barra
+  scura, messaggi del cliente bianchi, note interne tratteggiate) ed esempi italiani nelle
+  caselle di risposta dei tecnici al posto di «Hi John, ...». Ognuna smette semplicemente
+  di agire se Helpdesk cambia quell'elemento.
 - **Inserimento del foglio di stile** (`essedi_helpdesk/style.py`): un hook `after_request` aggiunge
   il `<link>` alle pagine `/helpdesk` e alle pagine di accesso di Frappe (`/login`,
   `/update-password`), che non offrono un punto di estensione per i CSS.
@@ -76,7 +79,10 @@ il codice di Helpdesk resta intatto e aggiornabile.
     ticket è chiuso o già valutato (Helpdesk rifiuta i messaggi del cliente in quei casi):
     nasconde il campo di risposta, se la pagina era aperta da prima, e mette una riga che
     invita ad aprire un nuovo ticket citando il numero. Lo stesso metodo dice quali mittenti
-    sono tecnici: accanto al loro nome compare «– Assistenza Essedi»;
+    sono tecnici: accanto al loro nome compare «– Assistenza Essedi» e la loro scheda prende
+    `data-essedi="tecnico"` (fondo grigio-azzurro e barra scura a sinistra, in `essedi.css`).
+    Se nella conversazione compaiono messaggi nuovi a pagina aperta, lo stato si rilegge (al
+    massimo ogni 3 secondi); dopo un errore di lettura si riprova da soli dopo 10 secondi;
   - un indirizzo del ticket senza zeri (`/my-tickets/15`) diventa `/my-tickets/0015`: lo fa
     lo script che `style.py` mette nella testa della pagina, perché l'app di Helpdesk legge
     l'indirizzo appena parte;
@@ -113,7 +119,22 @@ il codice di Helpdesk resta intatto e aggiornabile.
     10 corrispondenze. L'elenco letto resta in memoria per un minuto; dopo un errore
     compare «Ricerca non disponibile» con «Riprova», e il tentativo successivo rilegge.
     Tab o frecce scelgono un risultato, Invio lo apre (dal campo apre il primo), Esc
-    chiude. L'elenco si apre solo mentre il focus è nella ricerca.
+    chiude. L'elenco si apre solo mentre il focus è nella ricerca;
+  - nella conversazione del ticket ogni scheda prende `data-essedi` solo da dati sicuri, mai
+    dal nome visualizzato: la riga di una mail ha l'id `email:<Communication>`, il mittente si
+    legge con la stessa lettura della conversazione di Helpdesk
+    (`frappe.desk.form.activity.get_activity_timeline`, tutte le pagine di mail), che
+    controlla il permesso sul ticket: un tecnico non può leggere le Communication con
+    `get_list`. È «tecnico» se la sua email è tra gli HD Agent (ex tecnici
+    compresi), altrimenti «cliente»; la riga di una nota interna ha l'id `comment:<codice>`
+    («nota»). Accanto al nome compare l'etichetta «Essedi», «Cliente» o «Nota interna». Se
+    un dato manca la scheda resta neutra, bianca come in Helpdesk; dopo un errore di lettura
+    si riprova da soli dopo 10 secondi, e una mail comparsa dopo la lettura fa rileggere i
+    mittenti (al massimo ogni 5 secondi: se l'ultima lettura è troppo recente, la
+    rilettura parte allo scadere, anche a pagina ferma);
+  - se il tecnico non ha mai scelto il filtro delle risposte pronte, la finestra parte da
+    «Tutti» invece che dalle sole risposte personali (chiave `saved-replies-filter` nella
+    memoria del browser).
 - **Interruttore della base di conoscenza** (`essedi_helpdesk/setup.py`): all'installazione e
   a ogni `migrate` l'app crea in Impostazioni Helpdesk (DocType HD Settings) il campo
   `essedi_kb_clienti`, spento all'inizio. Allo stesso modo crea sul contatto il campo

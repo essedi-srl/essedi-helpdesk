@@ -462,19 +462,53 @@
     colonna.insertBefore(box, colonna.firstChild);
   }
 
-  // Stato del ticket per il cliente: chiuso o no, e chi tra i mittenti è un tecnico
+  // Messaggi presenti nella conversazione (ognuno ha il mittente con l'attributo email)
+  function contaMessaggi() {
+    return document.querySelectorAll("section.flex-1 [email]").length;
+  }
+
+  // Stato del ticket per il cliente: chiuso o no, e chi tra i mittenti è un tecnico.
+  // Si ricorda quanti messaggi c'erano al momento della lettura (visti): se ne compaiono
+  // altri, per esempio la prima risposta di Essedi a pagina aperta, lo stato si rilegge
+  // (vedi aggiornaStato). Dopo un errore si riprova da soli dopo 10 secondi.
+  var RIPROVA_STATO = 10000;
+  var RILETTURA_MINIMA = 3000;
   function leggiStato(numero) {
     if (Object.prototype.hasOwnProperty.call(stati, numero)) return;
     stati[numero] = undefined; // richiesta in corso
+    var visti = contaMessaggi();
+    function errore() {
+      stati[numero] = { chiuso: false, tecnici: [], visti: visti, quando: Date.now(), errore: true };
+      setTimeout(function () {
+        if (stati[numero] && stati[numero].errore) { delete stati[numero]; programma(); }
+      }, RIPROVA_STATO);
+    }
     fetch("/api/method/essedi_helpdesk.api.stato_ticket?ticket=" + encodeURIComponent(numero), {
       credentials: "same-origin", headers: { Accept: "application/json" }
     })
-      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(function (d) {
-        stati[numero] = (d && d.message) || { chiuso: false, tecnici: [] };
+        if (!d || !d.message) throw new Error("risposta vuota");
+        var s = d.message;
+        s.visti = visti;
+        s.quando = Date.now();
+        stati[numero] = s;
         programma();
       })
-      .catch(function () { stati[numero] = { chiuso: false, tecnici: [] }; });
+      .catch(errore);
+  }
+
+  // Nuovi messaggi dopo l'ultima lettura: lo stato si rilegge, al massimo ogni 3 secondi
+  function aggiornaStato(numero) {
+    var s = stati[numero];
+    if (!s || s.errore || contaMessaggi() <= s.visti) return;
+    var attesa = RILETTURA_MINIMA - (Date.now() - s.quando);
+    if (attesa > 0) {
+      if (!s.attesa) { s.attesa = true; setTimeout(programma, attesa + 50); }
+      return;
+    }
+    delete stati[numero];
+    leggiStato(numero);
   }
 
   // Dopo "Chiudi" o un messaggio rifiutato lo stato va riletto
@@ -524,13 +558,39 @@
     colonna.appendChild(box);
   }
 
-  // Nella conversazione il cliente vede solo il nome del tecnico ("Toby")
+  // Il testo di ogni messaggio è in un riquadro (iframe) con il fondo bianco: sulla scheda
+  // colorata delle risposte di Essedi resterebbe un rettangolo bianco. Si rende trasparente,
+  // anche quando Helpdesk ricarica il riquadro.
+  function sfondoTrasparente(riquadro) {
+    try {
+      var d = riquadro.contentDocument;
+      if (d && d.body) {
+        d.documentElement.style.background = "transparent";
+        d.body.style.background = "transparent";
+      }
+    } catch (e) { /* riquadro non leggibile: resta bianco */ }
+    if (!riquadro.essediSfondo) {
+      riquadro.essediSfondo = true;
+      riquadro.addEventListener("load", function () { sfondoTrasparente(riquadro); });
+    }
+  }
+
+  // Nella conversazione il cliente vede solo il nome del tecnico ("Toby"): si aggiunge
+  // "Assistenza Essedi" e la scheda del messaggio prende data-essedi="tecnico" (colore e
+  // barra a sinistra in essedi.css), così le risposte di Essedi si distinguono a colpo d'occhio.
   function nomiTecnici(stato) {
     var tecnici = (stato.tecnici || []).map(function (t) { return t.toLowerCase(); });
     if (!tecnici.length) return;
     var mittenti = document.querySelectorAll("section.flex-1 [email]");
     for (var i = 0; i < mittenti.length; i++) {
-      if (tecnici.indexOf((mittenti[i].getAttribute("email") || "").toLowerCase()) === -1) continue;
+      var tecnico = tecnici.indexOf((mittenti[i].getAttribute("email") || "").toLowerCase()) !== -1;
+      var scheda = mittenti[i].closest("div.rounded-5");
+      if (scheda && scheda.getAttribute("data-essedi") !== (tecnico ? "tecnico" : "cliente")) {
+        scheda.setAttribute("data-essedi", tecnico ? "tecnico" : "cliente");
+      }
+      if (!tecnico) continue;
+      var testoMail = scheda && scheda.querySelector("iframe");
+      if (testoMail) sfondoTrasparente(testoMail);
       var nome = mittenti[i].querySelector("span.truncate") || mittenti[i].querySelector("span");
       if (!nome || !nome.textContent.trim()) continue;
       if (nome.textContent.indexOf(SUFFISSO_TECNICO) === -1) nome.textContent = nome.textContent.trim() + SUFFISSO_TECNICO;
@@ -633,6 +693,7 @@
     if (ticket) {
       mostraRiquadro(ticket[1]);
       leggiStato(ticket[1]);
+      aggiornaStato(ticket[1]);
       var stato = stati[ticket[1]];
       if (stato) {
         mostraChiuso(ticket[1], stato);

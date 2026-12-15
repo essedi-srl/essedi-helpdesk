@@ -362,12 +362,155 @@
     if (r) r.remove();
   }
 
+  /* ---------- Conversazione: cliente, tecnico, nota interna ---------- */
+
+  // Helpdesk disegna tutti i messaggi con la stessa scheda bianca. Qui ogni scheda prende
+  // l'attributo data-essedi ("tecnico", "cliente" o "nota") e il nome del mittente
+  // l'etichetta data-essedi-ruolo; colori ed etichette sono in essedi.css.
+  // Il ruolo si decide solo da dati sicuri, mai dal nome visualizzato:
+  //  - ogni mail è in una riga con id "email:<codice della Communication>"; il mittente
+  //    (email) si legge dalla stessa fonte della conversazione ed è un tecnico se è tra
+  //    gli HD Agent, ex tecnici compresi;
+  //  - le note interne sono nelle righe con id "comment:<codice>".
+  // Se un dato manca (lista non letta, mail nuova non ancora riletta, riga senza id) la
+  // scheda resta neutra, bianca come in Helpdesk. Dopo un errore di lettura si riprova
+  // da soli dopo 10 secondi; una mail che compare dopo la lettura fa rileggere i mittenti
+  // (subito, o allo scadere dei 5 secondi se l'ultima lettura è troppo recente).
+  var RIPROVA_MITTENTI = 5000; // rilettura dei mittenti al massimo ogni 5 secondi
+
+  // { stato: "in corso" | "pronto" | "errore", quando, dati }
+  var elencoTecnici = { stato: null };
+  var mittenti = {}; // numero ticket -> { stato, quando, dati: { codice: email } }
+
+  function serve(voce, durata) {
+    if (!voce.stato) return true;
+    if (voce.stato === "in corso") return false;
+    if (voce.stato === "errore") return Date.now() - voce.quando >= RIPROVA_ERRORE;
+    return durata !== undefined && Date.now() - voce.quando >= durata;
+  }
+
+  function leggiTecnici() {
+    if (!serve(elencoTecnici, DURATA_CACHE * 10)) return;
+    elencoTecnici = { stato: "in corso", quando: Date.now(), dati: elencoTecnici.dati };
+    leggi("/api/method/frappe.client.get_list?doctype=" + encodeURIComponent("HD Agent") +
+      "&fields=" + encodeURIComponent(JSON.stringify(["name"])) + "&limit_page_length=0")
+      .then(function (righe) {
+        var email = {};
+        (righe || []).forEach(function (r) { if (r.name) email[String(r.name).toLowerCase()] = true; });
+        elencoTecnici = { stato: "pronto", quando: Date.now(), dati: email };
+        programma();
+      })
+      .catch(function () {
+        elencoTecnici = { stato: "errore", quando: Date.now(), dati: elencoTecnici.dati };
+        setTimeout(programma, RIPROVA_ERRORE + 200);
+      });
+  }
+
+  // Mittenti delle mail del ticket: { codice della Communication: email }. Si usa la stessa
+  // lettura della conversazione di Helpdesk, che controlla il permesso sul ticket: un
+  // tecnico non ha il permesso di leggere le Communication direttamente (get_list ne
+  // restituisce zero). Le mail arrivano a pagine: si leggono tutte.
+  function mailDelTicket(numero) {
+    var base = "/api/method/frappe.desk.form.activity.";
+    var ticket = "doctype=" + encodeURIComponent("HD Ticket") + "&name=" + encodeURIComponent(numero);
+    var dati = {};
+    function aggiungi(risposta, letti) {
+      ((risposta && risposta.activities) || []).forEach(function (a) {
+        if (a.type === "email" && a.data && a.data.name) dati[a.data.name] = String(a.data.sender || "").toLowerCase();
+      });
+      var n = Object.keys(dati).length;
+      if (!risposta || !risposta.has_more_emails || n <= letti) return dati;
+      return leggi(base + "get_more_email_activities?" + ticket + "&start=" + n)
+        .then(function (altre) { return aggiungi(altre, n); });
+    }
+    return leggi(base + "get_activity_timeline?" + ticket +
+      "&visible_types=" + encodeURIComponent(JSON.stringify(["email"])))
+      .then(function (risposta) { return aggiungi(risposta, 0); });
+  }
+
+  function leggiMittenti(numero, forza) {
+    var voce = mittenti[numero] || { stato: null };
+    if (forza && voce.stato === "pronto") {
+      // Mail ancora da classificare: si rilegge, ma al massimo ogni RIPROVA_MITTENTI.
+      // Se l'attesa non è finita, si ricontrolla allo scadere, anche a pagina ferma.
+      var attesa = RIPROVA_MITTENTI - (Date.now() - voce.quando);
+      if (attesa > 0) {
+        if (!voce.ricontrollo) {
+          voce.ricontrollo = setTimeout(function () { voce.ricontrollo = null; programma(); }, attesa + 50);
+        }
+        return;
+      }
+    } else if (!serve(voce)) return;
+    mittenti[numero] = { stato: "in corso", quando: Date.now(), dati: voce.dati };
+    mailDelTicket(numero)
+      .then(function (dati) {
+        mittenti[numero] = { stato: "pronto", quando: Date.now(), dati: dati };
+        programma();
+      })
+      .catch(function () {
+        mittenti[numero] = { stato: "errore", quando: Date.now(), dati: voce.dati };
+        setTimeout(programma, RIPROVA_ERRORE + 200);
+      });
+  }
+
+  // Indirizzo puro da un mittente come "Mario Rossi <mario@esempio.it>"
+  function indirizzo(mittente) {
+    var m = /<([^>]+)>/.exec(mittente || "");
+    return (m ? m[1] : mittente || "").trim().toLowerCase();
+  }
+
+  var ETICHETTE = { tecnico: "Essedi", cliente: "Cliente", nota: "Nota interna" };
+
+  function ruolo(scheda, numero) {
+    var riga = scheda.closest("[id^='email:'], [id^='comment:']");
+    if (!riga) return null;
+    if (riga.id.indexOf("comment:") === 0) return "nota";
+    var codice = riga.id.slice("email:".length);
+    var voce = mittenti[numero];
+    if (!voce || !voce.dati || !Object.prototype.hasOwnProperty.call(voce.dati, codice)) {
+      leggiMittenti(numero, true); // mail arrivata dopo l'ultima lettura
+      return null;
+    }
+    var email = indirizzo(voce.dati[codice]);
+    if (!email || !elencoTecnici.dati) return null;
+    return elencoTecnici.dati[email] ? "tecnico" : "cliente";
+  }
+
+  function segnaConversazione(numero) {
+    leggiTecnici();
+    leggiMittenti(numero);
+    var schede = document.querySelectorAll(".timeline-card");
+    for (var i = 0; i < schede.length; i++) {
+      var scheda = schede[i];
+      var nome = scheda.querySelector("span.truncate.font-medium") || scheda.querySelector("span.font-medium");
+      var tipo = ruolo(scheda, numero);
+      if (!tipo) {
+        scheda.removeAttribute("data-essedi");
+        if (nome) nome.removeAttribute("data-essedi-ruolo");
+        continue;
+      }
+      if (scheda.getAttribute("data-essedi") !== tipo) scheda.setAttribute("data-essedi", tipo);
+      if (nome && nome.getAttribute("data-essedi-ruolo") !== ETICHETTE[tipo]) nome.setAttribute("data-essedi-ruolo", ETICHETTE[tipo]);
+    }
+  }
+
+  /* ---------- Risposte pronte: si parte da "Tutti" ---------- */
+
+  // La finestra delle risposte pronte mostra all'inizio solo quelle personali (filtro
+  // salvato nel browser, chiave "saved-replies-filter"), e quelle comuni sembrano sparite.
+  // Se il tecnico non ha ancora scelto un filtro, si parte da "Tutti"; la sua scelta poi resta.
+  try {
+    if (window.localStorage && localStorage.getItem("saved-replies-filter") === null) {
+      localStorage.setItem("saved-replies-filter", "All");
+    }
+  } catch (e) { /* browser senza memoria locale: resta il filtro di Helpdesk */ }
+
   /* ---------- Ciclo ---------- */
 
   function controlla() {
     var percorso = location.pathname;
     var ticket = percorso.match(TICKET_TECNICO);
-    if (ticket) mostraFascia(ticket[1]);
+    if (ticket) { mostraFascia(ticket[1]); segnaConversazione(ticket[1]); }
     else togliFascia();
     if (ELENCO_TECNICO.test(percorso)) mostraRicerca();
     else togliRicerca();
