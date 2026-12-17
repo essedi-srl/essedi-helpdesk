@@ -161,10 +161,12 @@ il codice di Helpdesk resta intatto e aggiornabile.
     «Tutti» invece che dalle sole risposte personali (chiave `saved-replies-filter` nella
     memoria del browser).
   - se in Impostazioni Helpdesk «Mostra la base di conoscenza» è spento, spariscono anche per
-    i tecnici la voce Base di conoscenza del menu a sinistra e le voci «Base di conoscenza»
-    e «Nuovo articolo» della ricerca; le pagine degli articoli (`/helpdesk/knowledge-base`) rimandano all'elenco
-    dei ticket. Il pannello «Aiuto» resta: è la guida di Helpdesk, non la nostra base di
-    conoscenza. Gli articoli restano nel database: riaccendendo l'interruttore tornano
+    i tecnici la voce Base di conoscenza del menu a sinistra e i comandi «Base di
+    conoscenza» e «Nuovo articolo» della ricerca Ctrl+K: le frecce li saltano e Invio non li
+    esegue. Le pagine degli articoli (`/helpdesk/knowledge-base`, `/helpdesk/articles/…`)
+    rimandano all'elenco dei ticket. Lo script guarda solo le voci della barra laterale e
+    l'elenco dei comandi, mai il contenuto dei ticket. Il pannello «Aiuto» resta: è la guida
+    di Helpdesk, non la nostra base di conoscenza. Gli articoli restano nel database: riaccendendo l'interruttore tornano
     visibili a tutti.
 - **Interruttore della base di conoscenza** (`essedi_helpdesk/setup.py`): all'installazione e
   a ogni `migrate` l'app crea in Impostazioni Helpdesk (DocType HD Settings) il campo
