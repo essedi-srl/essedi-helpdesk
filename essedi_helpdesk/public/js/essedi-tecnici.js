@@ -14,6 +14,11 @@
  *  - Elenco dei ticket (/helpdesk/tickets): nell'intestazione compare la casella
  *    "Cerca seriale o IMEI". Confronta numero di serie e IMEI dei ticket ignorando
  *    maiuscole, spazi e trattini, e mostra i ticket trovati.
+ *  - Base di conoscenza spenta in Impostazioni Helpdesk («Mostra la base di conoscenza»):
+ *    spariscono anche per i tecnici la voce del menu a sinistra, le voci «Base di
+ *    conoscenza» e «Nuovo articolo» della ricerca Ctrl+K (saltati anche con le frecce, e
+ *    Invio non li esegue); le pagine degli articoli (/helpdesk/knowledge-base,
+ *    /helpdesk/articles/…) rimandano ai ticket. Il contenuto dei ticket non si tocca.
  *
  * Usa solo i metodi standard di lettura di Frappe (frappe.client.get_value e get_list),
  * con i permessi del tecnico. La fascia e i risultati si costruiscono con elementi e
@@ -28,6 +33,11 @@
   var ID_RICERCA = "essedi-cerca-seriale";
   var GIORNI_AVVISO = 30;
   var DURATA_CACHE = 60000; // un minuto: la copia da Contratti & Scadenze è oraria
+  var CONFIG = window.essediHelpdesk || {};
+  var KB_ACCESA = CONFIG.kbClienti !== false;
+  var KB_TECNICO = /^\/helpdesk\/(kb|knowledge-base|articles)(\/|$)/;
+  var VOCE_KB = ["Base di conoscenza", "Knowledge Base"];
+  var OPZIONI_KB = ["Base di conoscenza", "Knowledge Base", "Nuovo articolo", "New article", "New Article"];
 
   var CAMPI_AZIENDA = ["stato_contratto", "livello_contratto", "scadenza_contratto",
     "presa_in_carico", "intervento_onsite", "agente_vendita", "pdf_contratto"];
@@ -632,10 +642,110 @@
     }
   } catch (e) { /* browser senza memoria locale: resta il filtro di Helpdesk */ }
 
+  /* ---------- Base di conoscenza spenta ---------- */
+
+  // Con l'interruttore spento si nascondono la voce del menu a sinistra dei tecnici (anche
+  // a menu compresso, dove il testo è solo nascosto) e i comandi della ricerca Ctrl+K; le
+  // pagine degli articoli rimandano ai ticket. Si guarda solo dentro la barra laterale e
+  // l'elenco dei comandi: il contenuto dei ticket e gli altri elenchi non si toccano. Il
+  // pannello «Aiuto» resta: è la guida di Helpdesk.
+  function nascondiBaseConoscenza(percorso) {
+    if (KB_TECNICO.test(percorso)) {
+      location.replace("/helpdesk/tickets");
+      return;
+    }
+    // voci della barra laterale: blocchi "group/sidebar-item" dentro il menu (nav)
+    var voci = document.querySelectorAll('nav [class~="group/sidebar-item"]');
+    for (var i = 0; i < voci.length; i++) {
+      if (VOCE_KB.indexOf(voci[i].textContent.trim()) === -1) continue;
+      if (voci[i].style.display !== "none") voci[i].style.display = "none";
+    }
+    var opzioni = opzioniComandi();
+    for (var j = 0; j < opzioni.length; j++) {
+      if (comandoNascosto(opzioni[j]) && opzioni[j].style.display !== "none") opzioni[j].style.display = "none";
+    }
+    saltaComandoNascosto();
+  }
+
+  // Ricerca Ctrl+K. Helpdesk scorre i comandi con un indice suo, che non sa nulla delle
+  // righe nascoste: con le frecce si arriverebbe comunque al comando nascosto, e Invio lo
+  // eseguirebbe. Invio su un comando nascosto si blocca prima che arrivi a Helpdesk; se la
+  // riga evidenziata è nascosta (dopo una freccia o mentre si scrive) si manda un'altra
+  // freccia nella stessa direzione, o nell'altra se l'elenco è finito.
+  function opzioniComandi() {
+    return document.querySelectorAll("#command-palette-list [role=option]");
+  }
+
+  function comandoNascosto(opzione) {
+    return OPZIONI_KB.indexOf(opzione.textContent.trim()) !== -1;
+  }
+
+  function comandoAttivo() {
+    return document.querySelector('#command-palette-list [role=option][aria-selected="true"]');
+  }
+
+  var ultimaDirezione = "ArrowDown";
+  var FRECCIA_OPPOSTA = { ArrowDown: "ArrowUp", ArrowUp: "ArrowDown" };
+
+  function premi(tasto) {
+    var bersaglio = document.activeElement && document.activeElement !== document.body ?
+      document.activeElement : document.getElementById("command-palette-list");
+    if (!bersaglio) return;
+    bersaglio.dispatchEvent(new KeyboardEvent("keydown", { key: tasto, bubbles: true, cancelable: true }));
+  }
+
+  // Un tasto alla volta: Helpdesk aggiorna la riga evidenziata al disegno successivo,
+  // quindi si controlla di nuovo solo dopo. Se la riga non si è mossa l'elenco è finito
+  // in quella direzione e si torna indietro.
+  var salto = null;
+  function saltaComandoNascosto() {
+    if (salto) return;
+    var attivo = comandoAttivo();
+    if (!attivo || !comandoNascosto(attivo)) return;
+    salto = { riga: attivo, direzione: ultimaDirezione, tentativi: 0 };
+    passoSalto();
+  }
+
+  function passoSalto() {
+    premi(salto.direzione);
+    setTimeout(function () {
+      var attivo = comandoAttivo();
+      if (!attivo || !comandoNascosto(attivo) || ++salto.tentativi >= 8) { salto = null; return; }
+      if (attivo === salto.riga) salto.direzione = FRECCIA_OPPOSTA[salto.direzione];
+      salto.riga = attivo;
+      passoSalto();
+    }, 30);
+  }
+
+  document.addEventListener("keydown", function (e) {
+    if (KB_ACCESA || !document.getElementById("command-palette-list")) return;
+    var giu = e.key === "ArrowDown" || (e.ctrlKey && e.key === "n");
+    var su = e.key === "ArrowUp" || (e.ctrlKey && e.key === "p");
+    if (giu || su) {
+      ultimaDirezione = giu ? "ArrowDown" : "ArrowUp";
+      if (e.isTrusted) setTimeout(saltaComandoNascosto, 0);
+      return;
+    }
+    if (e.key === "Home") ultimaDirezione = "ArrowDown";
+    if (e.key === "End") ultimaDirezione = "ArrowUp";
+    if (e.key === "Home" || e.key === "End") { setTimeout(saltaComandoNascosto, 0); return; }
+    if (e.key === "Enter") {
+      var attivo = comandoAttivo();
+      if (attivo && comandoNascosto(attivo)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }
+  }, true);
+
   /* ---------- Ciclo ---------- */
 
   function controlla() {
     var percorso = location.pathname;
+    if (!KB_ACCESA) {
+      nascondiBaseConoscenza(percorso);
+      if (KB_TECNICO.test(percorso)) return;
+    }
     var ticket = percorso.match(TICKET_TECNICO);
     if (ticket) {
       mostraFascia(ticket[1]);

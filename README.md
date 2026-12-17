@@ -71,10 +71,10 @@ il codice di Helpdesk resta intatto e aggiornabile.
     nel modulo di apertura «Scarta» annulla tutta la richiesta (oggetto, campi e
     descrizione) e riporta il cliente all'elenco dei ticket, con conferma se ha già scritto
     qualcosa;
-  - se in Impostazioni Helpdesk «Mostra la base di conoscenza ai clienti» è spento, nel
+  - se in Impostazioni Helpdesk «Mostra la base di conoscenza» è spento, nel
     portale clienti nasconde la voce di menu Base di conoscenza e gli articoli suggeriti, e
     le pagine pubbliche degli articoli (`/helpdesk/kb-public`) rimandano ai ticket. Per i
-    tecnici non cambia nulla;
+    tecnici lo stesso interruttore nasconde la voce del menu (vedi sotto);
   - nella pagina del ticket del cliente legge da `essedi_helpdesk.api.stato_ticket` se il
     ticket è chiuso o già valutato (Helpdesk rifiuta i messaggi del cliente in quei casi):
     nasconde il campo di risposta, se la pagina era aperta da prima, e mette una riga che
@@ -160,9 +160,19 @@ il codice di Helpdesk resta intatto e aggiornabile.
   - se il tecnico non ha mai scelto il filtro delle risposte pronte, la finestra parte da
     «Tutti» invece che dalle sole risposte personali (chiave `saved-replies-filter` nella
     memoria del browser).
+  - se in Impostazioni Helpdesk «Mostra la base di conoscenza» è spento, spariscono anche per
+    i tecnici la voce Base di conoscenza del menu a sinistra e i comandi «Base di
+    conoscenza» e «Nuovo articolo» della ricerca Ctrl+K: le frecce li saltano e Invio non li
+    esegue. Le pagine degli articoli (`/helpdesk/knowledge-base`, `/helpdesk/articles/…`)
+    rimandano all'elenco dei ticket. Lo script guarda solo le voci della barra laterale e
+    l'elenco dei comandi, mai il contenuto dei ticket. Il pannello «Aiuto» resta: è la guida
+    di Helpdesk, non la nostra base di conoscenza. Gli articoli restano nel database: riaccendendo l'interruttore tornano
+    visibili a tutti.
 - **Interruttore della base di conoscenza** (`essedi_helpdesk/setup.py`): all'installazione e
   a ogni `migrate` l'app crea in Impostazioni Helpdesk (DocType HD Settings) il campo
-  `essedi_kb_clienti`, spento all'inizio. Allo stesso modo crea sul contatto il campo
+  `essedi_kb_clienti` («Mostra la base di conoscenza»), spento all'inizio: vale per clienti
+  e tecnici (il nome del campo è quello della prima versione, che valeva solo per i
+  clienti). Allo stesso modo crea sul contatto il campo
   `essedi_partita_iva` usato dalla registrazione. Si cambia dalla pagina delle impostazioni di Frappe
   (`/app/hd-settings`, ruoli Agent Manager o System Manager): il pannello impostazioni
   dentro l'Helpdesk non mostra i campi aggiunti. `style.py` lo passa agli script della
