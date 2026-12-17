@@ -497,15 +497,37 @@
         s.visti = visti;
         s.quando = Date.now();
         stati[numero] = s;
+        pianificaStato();
         programma();
       })
       .catch(errore);
   }
 
-  // Nuovi messaggi dopo l'ultima lettura: lo stato si rilegge, al massimo ogni 3 secondi
+  // Lo stato si rilegge quando compaiono messaggi nuovi (al massimo ogni 3 secondi) e
+  // comunque ogni 15 secondi mentre il ticket è aperto e visibile: il tecnico può cambiare
+  // lo stato senza scrivere (per esempio In attesa del cliente → Aperto) e l'avviso
+  // arancione deve seguirlo senza ricaricare la pagina. Ogni lettura riuscita programma
+  // la successiva 15 secondi dopo (pianificaStato); uscendo dal ticket il timer si ferma
+  // (fermaStato). Con la scheda del browser nascosta non si legge: si riprende al ritorno.
+  var RILETTURA_PERIODICA = 15000;
+  var timerStato = null;
+  function fermaStato() { clearTimeout(timerStato); timerStato = null; }
+  function pianificaStato() {
+    fermaStato();
+    if (!TICKET_CLIENTE.test(location.pathname)) return;
+    timerStato = setTimeout(function () {
+      timerStato = null;
+      if (!document.hidden) programma();
+    }, RILETTURA_PERIODICA + 50);
+  }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) programma(); });
+
   function aggiornaStato(numero) {
     var s = stati[numero];
-    if (!s || s.errore || contaMessaggi() <= s.visti) return;
+    if (!s || s.errore) return;
+    var nuovi = contaMessaggi() > s.visti;
+    var vecchio = !document.hidden && Date.now() - s.quando >= RILETTURA_PERIODICA;
+    if (!nuovi && !vecchio) return;
     var attesa = RILETTURA_MINIMA - (Date.now() - s.quando);
     if (attesa > 0) {
       if (!s.attesa) { s.attesa = true; setTimeout(programma, attesa + 50); }
@@ -768,6 +790,7 @@
         nomiTecnici(stato);
       }
     } else {
+      fermaStato();
       togliRiquadro();
       var chiuso = document.getElementById(ID_CHIUSO);
       if (chiuso) chiuso.remove();

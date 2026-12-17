@@ -73,8 +73,9 @@ def togli_suggerimenti(html: str) -> str:
 
 	Il testo guida del modulo cliente ha domande che finiscono con «:» (restano: danno la
 	struttura alla richiesta) e suggerimenti come «Se può, alleghi una foto…», che nel
-	messaggio inviato non servono più. Si toglie solo un paragrafo che contiene esattamente
-	un suggerimento e niente altro scritto dal cliente."""
+	messaggio inviato non servono più. Si toglie solo il testo di un paragrafo che contiene
+	esattamente un suggerimento e niente altro scritto dal cliente. Foto e altri contenuti
+	incollati nello stesso paragrafo restano: il paragrafo si cancella solo se è vuoto."""
 	from essedi_helpdesk.api import MODELLO_CLIENTI, righe_guida
 
 	suggerimenti = {r for r in righe_guida(MODELLO_CLIENTI) if not r.endswith(":")}
@@ -82,10 +83,25 @@ def togli_suggerimenti(html: str) -> str:
 		return html
 
 	def sostituisci(m):
-		testo = " ".join(frappe.utils.strip_html(m.group(0)).replace("&nbsp;", " ").split())
-		return "" if testo in suggerimenti else m.group(0)
+		paragrafo = m.group(0)
+		testo = " ".join(frappe.utils.strip_html(paragrafo).replace("&nbsp;", " ").split())
+		if testo not in suggerimenti:
+			return paragrafo
+		contenuti = [c.group(0) for c in CONTENUTI_DA_TENERE.finditer(paragrafo)]
+		if not contenuti:
+			return ""
+		apertura = re.match(r"<p\b[^>]*>", paragrafo, flags=re.I).group(0)
+		return apertura + "".join(contenuti) + "</p>"
 
 	return re.sub(r"<p\b[^>]*>.*?</p>", sostituisci, html, flags=re.I | re.S)
+
+
+# Contenuti che non sono testo e non si perdono mai togliendo un suggerimento: immagini
+# (anche dentro un link) e video o altri oggetti incollati nell'editor.
+CONTENUTI_DA_TENERE = re.compile(
+	r"<a\b[^>]*>\s*<img\b[^>]*>\s*</a>|<img\b[^>]*>|<(video|audio|iframe|picture|object)\b.*?</\1>",
+	flags=re.I | re.S,
+)
 
 
 @frappe.whitelist()

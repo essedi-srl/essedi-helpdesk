@@ -210,10 +210,24 @@
 
   // I dati del guasto (apparato, seriale, impatto, referente, sede) sono in fondo al pannello
   // a destra, con etichette e valori tagliati. Qui si ripetono in una riga sotto la fascia
-  // del contratto. Si rileggono ogni 15 secondi, così una correzione nel pannello compare
-  // presto anche qui. Un campo vuoto non compare; senza nessun dato il riquadro non c'è.
+  // del contratto. Si rileggono ogni 15 secondi finché il ticket è aperto a video: ogni
+  // lettura riuscita programma la successiva (pianificaRichiesta), uscendo dal ticket il
+  // timer si ferma (fermaRichiesta), con la scheda del browser nascosta non si legge e si
+  // riprende al ritorno. Così una correzione fatta da un altro tecnico compare anche a
+  // pagina ferma. Un campo vuoto non compare; senza nessun dato il riquadro non c'è.
   var ID_RICHIESTA = "essedi-richiesta";
   var DURATA_RICHIESTA = 15000;
+  var timerRichiesta = null;
+  function fermaRichiesta() { clearTimeout(timerRichiesta); timerRichiesta = null; }
+  function pianificaRichiesta() {
+    fermaRichiesta();
+    if (!TICKET_TECNICO.test(location.pathname)) return;
+    timerRichiesta = setTimeout(function () {
+      timerRichiesta = null;
+      if (!document.hidden) programma();
+    }, DURATA_RICHIESTA + 50);
+  }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) programma(); });
   var CAMPI_RICHIESTA = ["apparato", "numero_serie", "imei", "impatto", "referente_sede", "sede_intervento"];
   var richieste = {}; // numero ticket -> { quando, dati, errore } (dati undefined = in corso)
 
@@ -225,6 +239,7 @@
       .then(function (t) {
         if (!ha(t, "apparato") && !ha(t, "impatto")) throw new Error("ticket non letto");
         richieste[numero] = { quando: Date.now(), dati: t };
+        pianificaRichiesta();
         programma();
       })
       .catch(function () {
@@ -623,7 +638,7 @@
       mostraRichiesta(ticket[1]);
       segnaConversazione(ticket[1]);
       puliziaCronologia();
-    } else { togliFascia(); togliRichiesta(); }
+    } else { fermaRichiesta(); togliFascia(); togliRichiesta(); }
     if (ELENCO_TECNICO.test(percorso)) mostraRicerca();
     else togliRicerca();
   }

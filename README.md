@@ -82,7 +82,10 @@ il codice di Helpdesk resta intatto e aggiornabile.
     sono tecnici: accanto al loro nome compare «– Assistenza Essedi» e la loro scheda prende
     `data-essedi="tecnico"` (fondo grigio-azzurro e barra scura a sinistra, in `essedi.css`).
     Se nella conversazione compaiono messaggi nuovi a pagina aperta, lo stato si rilegge (al
-    massimo ogni 3 secondi); dopo un errore di lettura si riprova da soli dopo 10 secondi;
+    massimo ogni 3 secondi); in ogni caso si rilegge ogni 15 secondi finché il ticket è
+    aperto, anche a pagina ferma (ogni lettura programma la successiva; uscendo dal ticket
+    il timer si ferma e con la scheda del browser nascosta non si legge); dopo un errore di
+    lettura si riprova da soli dopo 10 secondi;
   - un indirizzo del ticket senza zeri (`/my-tickets/15`) diventa `/my-tickets/0015`: lo fa
     lo script che `style.py` mette nella testa della pagina, perché l'app di Helpdesk legge
     l'indirizzo appena parte;
@@ -92,7 +95,8 @@ il codice di Helpdesk resta intatto e aggiornabile.
   - nella pagina del ticket, quando il tecnico aspetta una risposta del cliente (stato
     `Replied`, campo `in_attesa` di `essedi_helpdesk.api.stato_ticket`), in cima compare
     l'avviso arancione «Attendiamo una sua risposta», sotto la copertura; sparisce quando il
-    ticket non è più in attesa (lo stato si rilegge con i messaggi nuovi, come sopra);
+    ticket non è più in attesa, anche quando il tecnico cambia solo lo stato senza scrivere
+    (lo stato si rilegge ogni 15 secondi, come sopra);
   - nella barra dell'editor del portale restano grassetto, corsivo, elenchi, immagine e link:
     i pulsanti dei titoli (con la scritta «Titolo»), citazione, codice, video e «Rimuovi
     formattazione» si nascondono. I pulsanti si riconoscono dal nome (`aria-label`, in
@@ -124,8 +128,11 @@ il codice di Helpdesk resta intatto e aggiornabile.
     pannello a destra sono in fondo e tagliati: `apparato`, `numero_serie`, `imei`,
     `impatto` (rosso se «Impianto fermo», arancione se «Funziona in parte»),
     `referente_sede` e `sede_intervento`. I campi vuoti non compaiono; senza nessun dato il
-    riquadro non c'è. Si rilegge ogni 15 secondi, così una correzione fatta nel pannello
-    compare presto; dopo un errore resta l'ultima lettura e si riprova dopo 10 secondi;
+    riquadro non c'è. Si rilegge ogni 15 secondi finché il ticket è aperto, anche a pagina
+    ferma (ogni lettura programma la successiva; uscendo dal ticket il timer si ferma e con
+    la scheda del browser nascosta non si legge), così una correzione fatta da un altro
+    tecnico compare presto; dopo un errore resta l'ultima lettura e si riprova dopo 10
+    secondi;
   - nella cronologia del ticket le righe che non sono mail o note (cambi di campo,
     assegnazione, SLA) sono più piccole e grigie; i cambi di campo senza differenza
     (`.activity[id^='version:']` con valore prima e dopo uguale, per esempio «Aperto →
@@ -192,8 +199,10 @@ il codice di Helpdesk resta intatto e aggiornabile.
     configurazione.
 - **Suggerimenti tolti dalla descrizione** (`essedi_helpdesk/overrides.py`,
   `before_insert` del controller): nei ticket aperti dal portale si toglie dalla
-  descrizione ogni paragrafo che contiene solo un suggerimento del testo guida (le righe
-  che non finiscono con «:», come «Se può, alleghi una foto…»). Le domande guida restano.
+  descrizione il testo di ogni paragrafo che contiene solo un suggerimento del testo guida
+  (le righe che non finiscono con «:», come «Se può, alleghi una foto…»). Le domande guida
+  restano. Foto (anche dentro un link), video e altri oggetti incollati nello stesso
+  paragrafo restano: il paragrafo si toglie solo se resta vuoto.
 - **Menu Filtro** (`essedi_helpdesk/overrides.py`, `override_whitelisted_methods`): toglie
   dai campi proposti quelli che l'utente non può leggere per livello di permesso. Helpdesk
   propone ai clienti un elenco fisso con Priorità e scadenze SLA: il server blocca già il
