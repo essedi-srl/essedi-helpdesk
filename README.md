@@ -89,6 +89,14 @@ il codice di Helpdesk resta intatto e aggiornabile.
   - nella descrizione del modulo di apertura il testo scritto accanto o sotto una domanda
     guida resta normale (l'editor continuerebbe il grassetto o il corsivo della guida);
   - nell'anteprima di un allegato aggiunge «Scarica»;
+  - nella pagina del ticket, quando il tecnico aspetta una risposta del cliente (stato
+    `Replied`, campo `in_attesa` di `essedi_helpdesk.api.stato_ticket`), in cima compare
+    l'avviso arancione «Attendiamo una sua risposta», sotto la copertura; sparisce quando il
+    ticket non è più in attesa (lo stato si rilegge con i messaggi nuovi, come sopra);
+  - nella barra dell'editor del portale restano grassetto, corsivo, elenchi, immagine e link:
+    i pulsanti dei titoli (con la scritta «Titolo»), citazione, codice, video e «Rimuovi
+    formattazione» si nascondono. I pulsanti si riconoscono dal nome (`aria-label`, in
+    italiano e in inglese) nella barra che contiene «Grassetto»;
   - se il contatto del cliente non ha un telefono, il referente si propone come «Nome, » con
     la nota di aggiungere il numero;
   - al primo caricamento la pagina resta nascosta finché gli script non hanno applicato testi
@@ -112,6 +120,16 @@ il codice di Helpdesk resta intatto e aggiornabile.
     di lettura riprova da sola dopo 10 secondi. La fascia si inserisce nel contenitore
     subito sopra l'area di risposta (`.comm-area`): se Helpdesk cambia quella struttura,
     la fascia smette di comparire;
+  - sotto la fascia, il riquadro «Richiesta» ripete in una riga i dati del guasto che nel
+    pannello a destra sono in fondo e tagliati: `apparato`, `numero_serie`, `imei`,
+    `impatto` (rosso se «Impianto fermo», arancione se «Funziona in parte»),
+    `referente_sede` e `sede_intervento`. I campi vuoti non compaiono; senza nessun dato il
+    riquadro non c'è. Si rilegge ogni 15 secondi, così una correzione fatta nel pannello
+    compare presto; dopo un errore resta l'ultima lettura e si riprova dopo 10 secondi;
+  - nella cronologia del ticket le righe che non sono mail o note (cambi di campo,
+    assegnazione, SLA) sono più piccole e grigie; i cambi di campo senza differenza
+    (`.activity[id^='version:']` con valore prima e dopo uguale, per esempio «Aperto →
+    Aperto») si nascondono;
   - nell'elenco dei ticket aggiunge al gruppo dei pulsanti a destra dell'intestazione
     (`header > div.shrink-0`, accanto a «Crea») la casella «Cerca seriale o IMEI»: legge
     tutto l'archivio visibile al tecnico, i ticket con `numero_serie` o `imei` compilati a
@@ -160,10 +178,22 @@ il codice di Helpdesk resta intatto e aggiornabile.
     il contatto alla scheda cliente (vedi Registrazione dei clienti sotto). A registrazione
     riuscita il messaggio dice da quale indirizzo arriva la mail di verifica (la casella di
     uscita predefinita del sito) e cosa fare se non arriva.
-- **Elenco ticket del portale clienti** (`essedi_helpdesk/overrides.py`): toglie dalle colonne
-  predefinite del cliente Priorità, Team e le scadenze SLA (prima risposta e risoluzione),
-  che sono riservati ai tecnici (vedi sotto) e resterebbero vuote. Helpdesk le definisce nel
-  codice, quindi l'app estende il controller di HD Ticket (`override_doctype_class`).
+- **Colonne predefinite dell'elenco ticket** (`essedi_helpdesk/overrides.py`): Helpdesk le
+  definisce nel codice, quindi l'app estende il controller di HD Ticket
+  (`override_doctype_class`).
+  - Portale clienti: toglie Priorità, Team e le scadenze SLA (prima risposta e
+    risoluzione), che sono riservati ai tecnici (vedi sotto) e resterebbero vuote, e al
+    posto di «Creato» mette «Ultimo aggiornamento» (`modified`), con la stessa larghezza:
+    le regole per i telefoni in `essedi.css` riconoscono l'elenco del cliente dalle
+    larghezze. La colonna delle caselle di selezione resta ma la casella si nasconde.
+  - Tecnici (elenco senza una vista scelta): dopo ID, oggetto e stato vengono «Tocca a»
+    (se esiste il campo `tocca_a`), Priorità, Cliente, Categoria e Assegnato a; poi le
+    altre colonne di Helpdesk. Le viste pubbliche hanno colonne proprie, scelte in
+    configurazione.
+- **Suggerimenti tolti dalla descrizione** (`essedi_helpdesk/overrides.py`,
+  `before_insert` del controller): nei ticket aperti dal portale si toglie dalla
+  descrizione ogni paragrafo che contiene solo un suggerimento del testo guida (le righe
+  che non finiscono con «:», come «Se può, alleghi una foto…»). Le domande guida restano.
 - **Menu Filtro** (`essedi_helpdesk/overrides.py`, `override_whitelisted_methods`): toglie
   dai campi proposti quelli che l'utente non può leggere per livello di permesso. Helpdesk
   propone ai clienti un elenco fisso con Priorità e scadenze SLA: il server blocca già il
@@ -238,11 +268,14 @@ il codice di Helpdesk resta intatto e aggiornabile.
     descrizione se, tolte le righe del testo guida, restano meno di 10 caratteri. Se cambi il
     testo guida del modello `Default`, aggiorna anche l'elenco delle righe nello script.
 - **Stati dei ticket** (DocType HD Ticket Status):
-  - colore (campo `color`) secondo la guida Narnia: blu = tocca a noi (Aperto),
-    grigio = attesa del cliente o concluso (In attesa del cliente, Chiuso), viola = fermo
+  - colore (campo `color`): blu = tocca a noi (Aperto), arancione = tocca al cliente
+    (In attesa del cliente, colore `Orange`), grigio = concluso (Chiuso), viola = fermo
     per un motivo esterno (In attesa del produttore, In spedizione), verde = Risolto.
     Il rosso resta allo SLA non rispettato. Il foglio di stile porta verde e viola ai
     valori esatti di Narnia;
+  - nel menu degli stati del ticket Helpdesk traduce il nome con i suoi testi italiani
+    («Replied» = «Risposto»), prima dello script dei testi italiani: un record Translation
+    `Replied` → «In attesa del cliente» rende il nome uguale a quello della cronologia;
   - **l'etichetta per i tecnici (`label_agent`) deve restare uguale al nome dello stato**
     (`Open`, `Replied`, `Resolved`, `Closed` per quelli standard): il nome dello stato
     nasce da quel campo e l'interfaccia ritrova lo stato di un ticket confrontandoli. Con

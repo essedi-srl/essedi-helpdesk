@@ -106,9 +106,12 @@ def stato_ticket(ticket: str):
 		if mittenti
 		else []
 	)
+	chiuso = t.get("status") == "Closed" or bool(t.get("feedback"))
 	return {
 		# Helpdesk rifiuta i messaggi del cliente su un ticket chiuso o già valutato
-		"chiuso": t.get("status") == "Closed" or bool(t.get("feedback")),
+		"chiuso": chiuso,
+		# il tecnico ha risposto e aspetta il cliente (stato Replied): lo script mostra un avviso
+		"in_attesa": t.get("status") == "Replied" and not chiuso,
 		"tecnici": tecnici,
 	}
 

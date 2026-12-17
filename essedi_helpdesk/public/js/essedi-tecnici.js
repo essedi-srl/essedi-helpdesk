@@ -8,6 +8,9 @@
  *      arancione  contratto attivo che scade entro 30 giorni, o contratto da attivare;
  *      rosso      contratto scaduto o nessun contratto: intervento a preventivo;
  *      grigio     ticket senza azienda.
+ *    Sotto la fascia, il riquadro "Richiesta" ripete in una riga apparato, seriale o IMEI,
+ *    impatto (in rosso se l'impianto è fermo), referente e sede. Nella cronologia le righe
+ *    dei cambi di campo sono più piccole e quelle senza cambiamento (Aperto → Aperto) spariscono.
  *  - Elenco dei ticket (/helpdesk/tickets): nell'intestazione compare la casella
  *    "Cerca seriale o IMEI". Confronta numero di serie e IMEI dei ticket ignorando
  *    maiuscole, spazi e trattini, e mostra i ticket trovati.
@@ -201,6 +204,111 @@
       fascia.appendChild(a);
     }
     colonna.insertBefore(fascia, colonna.firstChild);
+  }
+
+  /* ---------- Riquadro "Richiesta" sotto la fascia ---------- */
+
+  // I dati del guasto (apparato, seriale, impatto, referente, sede) sono in fondo al pannello
+  // a destra, con etichette e valori tagliati. Qui si ripetono in una riga sotto la fascia
+  // del contratto. Si rileggono ogni 15 secondi, così una correzione nel pannello compare
+  // presto anche qui. Un campo vuoto non compare; senza nessun dato il riquadro non c'è.
+  var ID_RICHIESTA = "essedi-richiesta";
+  var DURATA_RICHIESTA = 15000;
+  var CAMPI_RICHIESTA = ["apparato", "numero_serie", "imei", "impatto", "referente_sede", "sede_intervento"];
+  var richieste = {}; // numero ticket -> { quando, dati, errore } (dati undefined = in corso)
+
+  function leggiRichiesta(numero) {
+    var r = richieste[numero];
+    if (r && (r.dati === undefined || Date.now() - r.quando < (r.errore ? RIPROVA_ERRORE : DURATA_RICHIESTA))) return;
+    richieste[numero] = { quando: Date.now(), dati: undefined, prima: r && r.dati };
+    valore("HD Ticket", numero, CAMPI_RICHIESTA)
+      .then(function (t) {
+        if (!ha(t, "apparato") && !ha(t, "impatto")) throw new Error("ticket non letto");
+        richieste[numero] = { quando: Date.now(), dati: t };
+        programma();
+      })
+      .catch(function () {
+        // errore: si tiene quello che si era letto prima, si riprova dopo 10 secondi
+        richieste[numero] = { quando: Date.now(), dati: r && r.dati ? r.dati : null, errore: true };
+        setTimeout(programma, RIPROVA_ERRORE + 100);
+      });
+  }
+
+  function vociRichiesta(t) {
+    var voci = [];
+    if (t.apparato) voci.push({ etichetta: "Apparato", testo: t.apparato });
+    if (t.numero_serie) voci.push({ etichetta: "Seriale", testo: t.numero_serie });
+    if (t.imei) voci.push({ etichetta: "IMEI", testo: t.imei });
+    if (t.impatto) {
+      voci.push({ etichetta: "Impatto", testo: t.impatto,
+        classe: t.impatto === "Impianto fermo" ? "essedi-impatto-fermo" :
+          (t.impatto === "Funziona in parte" ? "essedi-impatto-parziale" : "") });
+    }
+    if (t.referente_sede) voci.push({ etichetta: "Referente", testo: t.referente_sede });
+    if (t.sede_intervento) voci.push({ etichetta: "Sede", testo: t.sede_intervento });
+    return voci;
+  }
+
+  function togliRichiesta() {
+    var r = document.getElementById(ID_RICHIESTA);
+    if (r) r.remove();
+  }
+
+  function mostraRichiesta(numero) {
+    var risposta = document.querySelector(".comm-area");
+    var colonna = risposta && risposta.previousElementSibling;
+    if (!colonna) return;
+    leggiRichiesta(numero);
+    var r = richieste[numero];
+    var dati = r && (r.dati === undefined ? r.prima : r.dati);
+    if (!dati) return; // prima lettura in corso o non riuscita
+    var voci = vociRichiesta(dati);
+    if (!voci.length) { togliRichiesta(); return; }
+
+    var chiave = numero + "|" + JSON.stringify(voci);
+    var fascia = document.getElementById(ID_FASCIA);
+    var esistente = document.getElementById(ID_RICHIESTA);
+    var alPosto = esistente && esistente.parentNode === colonna &&
+      (fascia && fascia.parentNode === colonna ? esistente.previousElementSibling === fascia : colonna.firstChild === esistente);
+    if (alPosto && esistente.getAttribute("data-chiave") === chiave) return;
+    togliRichiesta();
+
+    var box = document.createElement("div");
+    box.id = ID_RICHIESTA;
+    box.className = "essedi-richiesta";
+    box.setAttribute("data-chiave", chiave);
+    box.setAttribute("aria-label", "Dati della richiesta");
+    voci.forEach(function (v) {
+      var el = document.createElement("span");
+      el.className = "essedi-richiesta-voce" + (v.classe ? " " + v.classe : "");
+      var e = document.createElement("small");
+      e.textContent = v.etichetta;
+      var t = document.createElement("span");
+      t.textContent = v.testo;
+      t.title = v.testo;
+      el.appendChild(e);
+      el.appendChild(t);
+      box.appendChild(el);
+    });
+    if (fascia && fascia.parentNode === colonna) fascia.insertAdjacentElement("afterend", box);
+    else colonna.insertBefore(box, colonna.firstChild);
+  }
+
+  /* ---------- Cronologia: righe di servizio più leggere ---------- */
+
+  // Tra un messaggio e l'altro Helpdesk elenca ogni cambio di campo. Le righe che non dicono
+  // niente («Stato: Aperto → Aperto», quando lo stato è passato per un attimo ad altro ed è
+  // tornato com'era) si nascondono; le altre restano, più piccole (essedi.css).
+  function puliziaCronologia() {
+    var righe = document.querySelectorAll(".activity[id^='version:']");
+    for (var i = 0; i < righe.length; i++) {
+      var riga = righe[i];
+      var valori = riga.querySelectorAll("span.font-semibold[data-slot='trigger']");
+      var inutile = valori.length === 2 && valori[0].textContent.trim() !== "" &&
+        valori[0].textContent.trim() === valori[1].textContent.trim();
+      var stato = inutile ? "inutile" : "servizio";
+      if (riga.getAttribute("data-essedi-riga") !== stato) riga.setAttribute("data-essedi-riga", stato);
+    }
   }
 
   /* ---------- Ricerca per seriale o IMEI ---------- */
@@ -510,8 +618,12 @@
   function controlla() {
     var percorso = location.pathname;
     var ticket = percorso.match(TICKET_TECNICO);
-    if (ticket) { mostraFascia(ticket[1]); segnaConversazione(ticket[1]); }
-    else togliFascia();
+    if (ticket) {
+      mostraFascia(ticket[1]);
+      mostraRichiesta(ticket[1]);
+      segnaConversazione(ticket[1]);
+      puliziaCronologia();
+    } else { togliFascia(); togliRichiesta(); }
     if (ELENCO_TECNICO.test(percorso)) mostraRicerca();
     else togliRicerca();
   }

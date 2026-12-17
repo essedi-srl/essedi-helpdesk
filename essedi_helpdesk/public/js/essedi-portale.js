@@ -26,6 +26,10 @@
  *  - Descrizione del modulo di apertura: il testo scritto accanto alle domande guida (in
  *    grassetto o corsivo) resta normale.
  *  - Anteprima di un allegato: in alto compare "Scarica".
+ *  - Pagina del ticket del cliente: quando il tecnico aspetta una sua risposta (stato
+ *    Replied) in cima compare un avviso arancione (metodo essedi_helpdesk.api.stato_ticket).
+ *  - Editor del portale: restano grassetto, corsivo, elenchi, link e allegati; titoli,
+ *    citazioni, codice e video si nascondono.
  *  - Al primo caricamento la pagina resta nascosta finché testi italiani e aiuti non sono
  *    applicati (classe essedi-attesa messa da style.py, al massimo per 2,5 secondi).
  *
@@ -558,6 +562,69 @@
     colonna.appendChild(box);
   }
 
+  // Il tecnico ha risposto e aspetta il cliente (stato "In attesa di sua risposta"): nel
+  // portale lo stato è solo una scritta grigia in alto. Qui compare un avviso arancione in
+  // cima al ticket, sotto la copertura, che sparisce quando il ticket non è più in attesa.
+  var ID_ATTESA = "essedi-tocca-al-cliente";
+
+  function mostraAttesa(numero, stato) {
+    var colonna = document.querySelector("section.flex-1");
+    var esistente = document.getElementById(ID_ATTESA);
+    if (!colonna || !stato || !stato.in_attesa) {
+      if (esistente) esistente.remove();
+      return;
+    }
+    var riquadro = document.getElementById(ID_RIQUADRO);
+    var dopo = riquadro && riquadro.parentNode === colonna ? riquadro : null;
+    if (esistente && esistente.getAttribute("data-numero") === numero && esistente.parentNode === colonna &&
+        (dopo ? esistente.previousElementSibling === dopo : colonna.firstChild === esistente)) return;
+    if (esistente) esistente.remove();
+    var box = document.createElement("div");
+    box.id = ID_ATTESA;
+    box.className = "essedi-tocca-al-cliente";
+    box.setAttribute("role", "status");
+    box.setAttribute("data-numero", numero);
+    var titolo = document.createElement("strong");
+    titolo.textContent = "Attendiamo una sua risposta.";
+    box.appendChild(titolo);
+    box.appendChild(document.createTextNode(" Legga l'ultimo messaggio dell'assistenza e risponda " +
+      "con «Scrivi un messaggio» in fondo alla pagina."));
+    if (dopo) dopo.insertAdjacentElement("afterend", box);
+    else colonna.insertBefore(box, colonna.firstChild);
+  }
+
+  // Editor del portale: per scrivere al tecnico bastano grassetto, corsivo, elenchi, link e
+  // allegati. Titoli, citazioni, codice e video si nascondono (i nomi sono quelli mostrati
+  // dal pulsante, in italiano e in inglese). Il pulsante resta nella pagina, solo nascosto.
+  var STRUMENTI_NASCOSTI = ["Paragrafo", "Titolo 1", "Titolo 2", "Titolo 3", "Titolo 4", "Titolo 5", "Titolo 6",
+    "Video", "Citazione", "Codice", "Blocco di codice", "Rimuovi formattazione", "Tabella",
+    "Paragraph", "Heading 1", "Heading 2", "Heading 3", "Heading 4", "Heading 5", "Heading 6",
+    "Blockquote", "Code", "Code Block", "Clear formatting", "Remove formatting", "Table"];
+
+  // Nella barra c'è anche la scritta "Titolo" davanti ai pulsanti dei titoli: si nasconde
+  // insieme a loro. La barra si trova risalendo dal pulsante Grassetto.
+  var SCRITTE_TITOLI = ["Titolo", "Titoli", "Heading", "Headings"];
+  var GRASSETTO = "button[aria-label='Grassetto'], button[aria-label='Bold']";
+
+  function strumentiEditor() {
+    var grassetti = document.querySelectorAll(GRASSETTO);
+    for (var g = 0; g < grassetti.length; g++) {
+      var barra = grassetti[g].parentElement;
+      for (var i = 0; i < 2 && barra && barra.parentElement; i++) barra = barra.parentElement;
+      if (!barra) continue;
+      var pulsanti = barra.querySelectorAll("button[aria-label]");
+      for (var j = 0; j < pulsanti.length; j++) {
+        if (pulsanti[j].style.display !== "none" &&
+            STRUMENTI_NASCOSTI.indexOf(pulsanti[j].getAttribute("aria-label")) !== -1) pulsanti[j].style.display = "none";
+      }
+      var scritte = barra.querySelectorAll("span");
+      for (var k = 0; k < scritte.length; k++) {
+        if (!scritte[k].children.length && scritte[k].style.display !== "none" &&
+            SCRITTE_TITOLI.indexOf(scritte[k].textContent.trim()) !== -1) scritte[k].style.display = "none";
+      }
+    }
+  }
+
   // Il testo di ogni messaggio è in un riquadro (iframe) con il fondo bianco: sulla scheda
   // colorata delle risposte di Essedi resterebbe un rettangolo bianco. Si rende trasparente,
   // anche quando Helpdesk ricarica il riquadro.
@@ -688,7 +755,7 @@
         mostraCoperturaModulo();
       }
     }
-    if (PORTALE_CLIENTE.test(percorso)) etichettaAllegati();
+    if (PORTALE_CLIENTE.test(percorso)) { etichettaAllegati(); strumentiEditor(); }
     var ticket = percorso.match(TICKET_CLIENTE);
     if (ticket) {
       mostraRiquadro(ticket[1]);
@@ -697,12 +764,14 @@
       var stato = stati[ticket[1]];
       if (stato) {
         mostraChiuso(ticket[1], stato);
+        mostraAttesa(ticket[1], stato);
         nomiTecnici(stato);
       }
     } else {
       togliRiquadro();
       var chiuso = document.getElementById(ID_CHIUSO);
       if (chiuso) chiuso.remove();
+      mostraAttesa(null, null);
     }
     pulsanteScarica();
   }
