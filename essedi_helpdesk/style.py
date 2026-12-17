@@ -10,7 +10,7 @@ nella risposta HTML, subito prima di </head>, cosi' il codice di Helpdesk resta 
   solo pagine /helpdesk, perche'
   le pagine di accesso si traducono gia' da configurazione. Prima degli script, sempre
   nelle pagine /helpdesk, window.essediHelpdesk porta le impostazioni che usano
-  (per ora: se mostrare ai clienti la base di conoscenza). Prima ancora, la classe
+  (per ora: se mostrare la base di conoscenza). Prima ancora, la classe
   essedi-attesa nasconde la pagina finché gli script non l'hanno sistemata (al massimo
   2,5 secondi).
 """

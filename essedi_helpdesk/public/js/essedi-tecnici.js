@@ -14,6 +14,10 @@
  *  - Elenco dei ticket (/helpdesk/tickets): nell'intestazione compare la casella
  *    "Cerca seriale o IMEI". Confronta numero di serie e IMEI dei ticket ignorando
  *    maiuscole, spazi e trattini, e mostra i ticket trovati.
+ *  - Base di conoscenza spenta in Impostazioni Helpdesk («Mostra la base di conoscenza»):
+ *    spariscono anche per i tecnici la voce del menu a sinistra, le voci «Base di
+ *    conoscenza» e «Nuovo articolo» della ricerca; le pagine degli articoli
+ *    (/helpdesk/knowledge-base) rimandano ai ticket.
  *
  * Usa solo i metodi standard di lettura di Frappe (frappe.client.get_value e get_list),
  * con i permessi del tecnico. La fascia e i risultati si costruiscono con elementi e
@@ -28,6 +32,11 @@
   var ID_RICERCA = "essedi-cerca-seriale";
   var GIORNI_AVVISO = 30;
   var DURATA_CACHE = 60000; // un minuto: la copia da Contratti & Scadenze è oraria
+  var CONFIG = window.essediHelpdesk || {};
+  var KB_ACCESA = CONFIG.kbClienti !== false;
+  var KB_TECNICO = /^\/helpdesk\/(kb|knowledge-base)(\/|$)/;
+  var VOCE_KB = ["Base di conoscenza", "Knowledge Base"];
+  var OPZIONI_KB = ["Base di conoscenza", "Knowledge Base", "Nuovo articolo", "New Article"];
 
   var CAMPI_AZIENDA = ["stato_contratto", "livello_contratto", "scadenza_contratto",
     "presa_in_carico", "intervento_onsite", "agente_vendita", "pdf_contratto"];
@@ -632,10 +641,39 @@
     }
   } catch (e) { /* browser senza memoria locale: resta il filtro di Helpdesk */ }
 
+  /* ---------- Base di conoscenza spenta ---------- */
+
+  // Con l'interruttore spento si nascondono la voce del menu a sinistra (anche a menu
+  // compresso, dove il testo è solo nascosto) e le voci della ricerca; le pagine degli
+  // articoli rimandano ai ticket. Il pannello «Aiuto» resta: è la guida di Helpdesk.
+  function nascondiBaseConoscenza(percorso) {
+    if (KB_TECNICO.test(percorso)) {
+      location.replace("/helpdesk/tickets");
+      return;
+    }
+    var voci = document.querySelectorAll("a, button, .cursor-pointer");
+    for (var i = 0; i < voci.length; i++) {
+      if (VOCE_KB.indexOf(voci[i].textContent.trim()) === -1) continue;
+      if (voci[i].style.display === "none") continue;
+      var voce = voci[i], su = voce.parentElement;
+      if (su && su.textContent.trim() === voce.textContent.trim()) voce = su;
+      voce.style.display = "none";
+    }
+    // ricerca (Ctrl+K): le voci sono opzioni di un elenco
+    var opzioni = document.querySelectorAll("[role=option]");
+    for (var j = 0; j < opzioni.length; j++) {
+      if (OPZIONI_KB.indexOf(opzioni[j].textContent.trim()) !== -1) opzioni[j].style.display = "none";
+    }
+  }
+
   /* ---------- Ciclo ---------- */
 
   function controlla() {
     var percorso = location.pathname;
+    if (!KB_ACCESA) {
+      nascondiBaseConoscenza(percorso);
+      if (KB_TECNICO.test(percorso)) return;
+    }
     var ticket = percorso.match(TICKET_TECNICO);
     if (ticket) {
       mostraFascia(ticket[1]);
