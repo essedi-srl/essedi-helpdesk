@@ -509,16 +509,23 @@
   // arancione deve seguirlo senza ricaricare la pagina. Ogni lettura riuscita programma
   // la successiva 15 secondi dopo (pianificaStato); uscendo dal ticket il timer si ferma
   // (fermaStato). Con la scheda del browser nascosta non si legge: si riprende al ritorno.
+  // Riaprendo un ticket entro 15 secondi i dati in memoria valgono ancora e non parte
+  // nessuna lettura: il timer si riprogramma per il tempo che manca (tieniVivoStato).
   var RILETTURA_PERIODICA = 15000;
   var timerStato = null;
   function fermaStato() { clearTimeout(timerStato); timerStato = null; }
-  function pianificaStato() {
+  function pianificaStato(ritardo) {
     fermaStato();
     if (!TICKET_CLIENTE.test(location.pathname)) return;
     timerStato = setTimeout(function () {
       timerStato = null;
       if (!document.hidden) programma();
-    }, RILETTURA_PERIODICA + 50);
+    }, (ritardo === undefined ? RILETTURA_PERIODICA : Math.max(ritardo, 0)) + 50);
+  }
+  function tieniVivoStato(numero) {
+    var s = stati[numero];
+    if (timerStato || !s || s.errore) return; // timer già attivo, lettura in corso o errore
+    pianificaStato(RILETTURA_PERIODICA - (Date.now() - s.quando));
   }
   document.addEventListener("visibilitychange", function () { if (!document.hidden) programma(); });
 
@@ -783,6 +790,7 @@
       mostraRiquadro(ticket[1]);
       leggiStato(ticket[1]);
       aggiornaStato(ticket[1]);
+      tieniVivoStato(ticket[1]);
       var stato = stati[ticket[1]];
       if (stato) {
         mostraChiuso(ticket[1], stato);

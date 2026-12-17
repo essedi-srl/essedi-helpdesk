@@ -214,18 +214,20 @@
   // lettura riuscita programma la successiva (pianificaRichiesta), uscendo dal ticket il
   // timer si ferma (fermaRichiesta), con la scheda del browser nascosta non si legge e si
   // riprende al ritorno. Così una correzione fatta da un altro tecnico compare anche a
-  // pagina ferma. Un campo vuoto non compare; senza nessun dato il riquadro non c'è.
+  // pagina ferma. Riaprendo un ticket entro 15 secondi i dati in memoria valgono ancora e
+  // non parte nessuna lettura: il timer si riprogramma per il tempo che manca. Un campo
+  // vuoto non compare; senza nessun dato il riquadro non c'è.
   var ID_RICHIESTA = "essedi-richiesta";
   var DURATA_RICHIESTA = 15000;
   var timerRichiesta = null;
   function fermaRichiesta() { clearTimeout(timerRichiesta); timerRichiesta = null; }
-  function pianificaRichiesta() {
+  function pianificaRichiesta(ritardo) {
     fermaRichiesta();
     if (!TICKET_TECNICO.test(location.pathname)) return;
     timerRichiesta = setTimeout(function () {
       timerRichiesta = null;
       if (!document.hidden) programma();
-    }, DURATA_RICHIESTA + 50);
+    }, (ritardo === undefined ? DURATA_RICHIESTA : Math.max(ritardo, 0)) + 50);
   }
   document.addEventListener("visibilitychange", function () { if (!document.hidden) programma(); });
   var CAMPI_RICHIESTA = ["apparato", "numero_serie", "imei", "impatto", "referente_sede", "sede_intervento"];
@@ -275,6 +277,8 @@
     if (!colonna) return;
     leggiRichiesta(numero);
     var r = richieste[numero];
+    // riapertura entro 15 secondi: dati ancora validi, nessuna lettura partita
+    if (!timerRichiesta && r && r.dati && !r.errore) pianificaRichiesta(DURATA_RICHIESTA - (Date.now() - r.quando));
     var dati = r && (r.dati === undefined ? r.prima : r.dati);
     if (!dati) return; // prima lettura in corso o non riuscita
     var voci = vociRichiesta(dati);

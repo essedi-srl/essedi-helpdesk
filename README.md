@@ -83,7 +83,7 @@ il codice di Helpdesk resta intatto e aggiornabile.
     `data-essedi="tecnico"` (fondo grigio-azzurro e barra scura a sinistra, in `essedi.css`).
     Se nella conversazione compaiono messaggi nuovi a pagina aperta, lo stato si rilegge (al
     massimo ogni 3 secondi); in ogni caso si rilegge ogni 15 secondi finché il ticket è
-    aperto, anche a pagina ferma (ogni lettura programma la successiva; uscendo dal ticket
+    aperto, anche a pagina ferma (ogni lettura programma la successiva e, riaprendo un ticket letto da meno di 15 secondi, il timer riparte per il tempo che manca; uscendo dal ticket
     il timer si ferma e con la scheda del browser nascosta non si legge); dopo un errore di
     lettura si riprova da soli dopo 10 secondi;
   - un indirizzo del ticket senza zeri (`/my-tickets/15`) diventa `/my-tickets/0015`: lo fa
@@ -129,7 +129,7 @@ il codice di Helpdesk resta intatto e aggiornabile.
     `impatto` (rosso se «Impianto fermo», arancione se «Funziona in parte»),
     `referente_sede` e `sede_intervento`. I campi vuoti non compaiono; senza nessun dato il
     riquadro non c'è. Si rilegge ogni 15 secondi finché il ticket è aperto, anche a pagina
-    ferma (ogni lettura programma la successiva; uscendo dal ticket il timer si ferma e con
+    ferma (ogni lettura programma la successiva e, riaprendo un ticket letto da meno di 15 secondi, il timer riparte per il tempo che manca; uscendo dal ticket il timer si ferma e con
     la scheda del browser nascosta non si legge), così una correzione fatta da un altro
     tecnico compare presto; dopo un errore resta l'ultima lettura e si riprova dopo 10
     secondi;
