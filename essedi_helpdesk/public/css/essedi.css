@@ -537,7 +537,17 @@ button[data-essedi-colore] { height: 28px; }
 [data-essedi-colore="rosso"] { font-weight: 600; }
 
 /* Elenco: i ticket che aspettano noi hanno una barretta rossa a sinistra */
-a[data-essedi-tocca="noi"] { box-shadow: inset 3px 0 0 #ce1e47; }
+a[data-essedi-tocca="noi"] { position: relative; }
+a[data-essedi-tocca="noi"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 3px;
+  background: #ce1e47;
+}
 
 /* Menu: icona colorata per le viste pubbliche */
 nav button[data-essedi-icona] svg { color: var(--essedi-icona) !important; }
