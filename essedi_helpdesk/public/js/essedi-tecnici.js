@@ -802,6 +802,103 @@
     else pulisciGiorniEOre();
   }
 
+  /* ---------- Colori a colpo d'occhio ---------- */
+
+  // Come in Enterprise Suite, le informazioni che decidono cosa fare si riconoscono dal
+  // colore: stato, «Tocca a», priorità e tempi SLA diventano etichette colorate, e le viste
+  // del menu hanno l'icona colorata. Qui si mette solo l'attributo data-essedi-colore (o
+  // data-essedi-icona) sugli elementi di Helpdesk; i colori sono in essedi.css. Si decide
+  // dal testo mostrato: un valore che non è in elenco resta com'è.
+  var COLORI_STATO = {
+    "Aperto": "blu", "Open": "blu",
+    "In attesa del cliente": "arancio", "Replied": "arancio",
+    "In attesa del produttore": "viola", "In spedizione": "viola",
+    "Risolto": "verde", "Resolved": "verde",
+    "Chiuso": "grigio", "Closed": "grigio"
+  };
+  var COLORI_PRIORITA = { "Urgente": "rosso", "Alta": "arancio", "Media": "blu", "Bassa": "grigio" };
+  var COLORI_TOCCA = { "noi": "rosso", "cliente": "grigio" };
+  var COLORI_VISTE = {
+    "Tocca a noi": "rosso", "SLA scaduti o in scadenza": "arancio", "Da assegnare": "blu",
+    "Produttore / spedizione": "viola", "Senza contratto attivo": "grigio", "I miei ticket aperti": "verde"
+  };
+  var COLONNE_COLORATE = { "Stato": COLORI_STATO, "Tocca a": COLORI_TOCCA, "Priorità": COLORI_PRIORITA };
+
+  function coloreSla(testo) {
+    if (/^In ritardo/i.test(testo)) return "rosso";
+    if (/^Scade tra/i.test(testo)) return /^Scade tra \d+m\b|^Scade tra [01]h\b/i.test(testo) ? "arancio" : "verde";
+    return null;
+  }
+
+  function coloraVoce(el, colore) {
+    if (el) imposta(el, "data-essedi-colore", colore || null);
+  }
+
+  // Elenco dei ticket: le colonne si riconoscono dall'intestazione, quindi funziona anche
+  // se il tecnico sposta o nasconde le colonne.
+  function coloraElenco() {
+    var griglie = document.querySelectorAll("div.grid");
+    var testa = null;
+    for (var i = 0; i < griglie.length && !testa; i++) {
+      if (griglie[i].closest("a")) continue;
+      var t = griglie[i].textContent;
+      if (t.indexOf("Oggetto") !== -1 && t.indexOf("Stato") !== -1) testa = griglie[i];
+    }
+    if (!testa) return;
+    var colonne = {};
+    for (var c = 0; c < testa.children.length; c++) {
+      var nome = testa.children[c].textContent.trim();
+      if (COLONNE_COLORATE[nome] || nome === "Prima risposta" || nome === "Risoluzione") colonne[c] = nome;
+    }
+    var righe = document.querySelectorAll('a[href^="/helpdesk/tickets/"] div.grid');
+    for (var r = 0; r < righe.length; r++) {
+      var celle = righe[r].children, tocca = null;
+      for (var k in colonne) {
+        var cella = celle[k];
+        if (!cella) continue;
+        var voce = cella.querySelector('[data-slot="trigger"]');
+        var testo = voce ? voce.textContent.trim() : "";
+        if (colonne[k] === "Prima risposta" || colonne[k] === "Risoluzione") continue; // già colorati da Helpdesk
+        var colore = COLONNE_COLORATE[colonne[k]][testo] || null;
+        coloraVoce(voce, colore);
+        if (colonne[k] === "Tocca a") tocca = testo;
+      }
+      var link = righe[r].closest("a");
+      if (link) imposta(link, "data-essedi-tocca", tocca === "noi" ? "noi" : null);
+    }
+  }
+
+  // Menu a sinistra: icona colorata per le viste pubbliche
+  function coloraViste() {
+    var bottoni = document.querySelectorAll("nav button");
+    for (var i = 0; i < bottoni.length; i++) {
+      var colore = COLORI_VISTE[bottoni[i].textContent.trim()] || null;
+      imposta(bottoni[i], "data-essedi-icona", colore);
+    }
+  }
+
+  // Pagina del ticket: stato in alto a destra, priorità e tempi SLA nel pannello a destra
+  function coloraTicket() {
+    var bottoni = document.querySelectorAll("button[aria-label]");
+    for (var i = 0; i < bottoni.length; i++) {
+      var colore = COLORI_STATO[bottoni[i].getAttribute("aria-label")];
+      if (colore && bottoni[i].closest("header, [role='banner'], .border-b")) coloraVoce(bottoni[i], colore);
+    }
+    var etichette = document.querySelectorAll("div.shrink-0.truncate");
+    for (var j = 0; j < etichette.length; j++) {
+      var nome = etichette[j].textContent.trim();
+      var valore = etichette[j].nextElementSibling;
+      if (!valore) continue;
+      if (nome === "Priorità") {
+        var voce = valore.querySelector('[data-slot="trigger"]');
+        coloraVoce(voce, voce ? COLORI_PRIORITA[voce.textContent.trim()] : null);
+      } else if (nome === "Prima risposta" || nome === "Risoluzione") {
+        var sla = valore.querySelector("span.truncate");
+        coloraVoce(sla, sla ? coloreSla(sla.textContent.trim()) : null);
+      }
+    }
+  }
+
   /* ---------- Immagini dentro i messaggi ---------- */
 
   // Una foto nel messaggio (per esempio una schermata) si confondeva con la pagina: ora ha
@@ -948,9 +1045,11 @@
       puliziaCronologia();
       vistaConversazione(ticket[1]);
       cornicePerImmagini();
+      coloraTicket();
     } else { fermaRichiesta(); togliFascia(); togliRichiesta(); togliInterruttoreVista(); }
-    if (ELENCO_TECNICO.test(percorso)) mostraRicerca();
+    if (ELENCO_TECNICO.test(percorso)) { mostraRicerca(); coloraElenco(); }
     else togliRicerca();
+    coloraViste();
   }
 
   var programmato = false;
