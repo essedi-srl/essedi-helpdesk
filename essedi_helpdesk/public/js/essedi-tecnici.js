@@ -631,6 +631,179 @@
     }
   }
 
+  /* ---------- Vista chat della conversazione ---------- */
+
+  // Accanto alle schede Attività / Email / Commenti il tecnico sceglie tra la vista
+  // «Classica» di Helpdesk e la vista «Chat»: messaggi del cliente a sinistra, risposte
+  // Essedi e note interne a destra, cambi di stato come righe piccole al centro, separatori
+  // per giorno e ora esatta al posto di «3 giorni fa». La scelta resta salvata nel browser
+  // del tecnico (chiave essedi-vista-conversazione). Lo stile è in essedi.css, sotto la
+  // classe essedi-chat dell'elemento html; qui si mettono solo attributi sugli elementi di
+  // Helpdesk (mai nodi dentro la cronologia), così Helpdesk continua a gestirla da solo.
+  // Giorno e ora vengono dalla stessa lettura della conversazione usata da Helpdesk.
+  var ID_VISTA = "essedi-vista";
+  var CHIAVE_VISTA = "essedi-vista-conversazione";
+  var MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio",
+    "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+  var GIORNI = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
+  var orari = {}; // numero ticket -> { stato, quando, dati: { "email:codice": "2026-12-18 09:40:00" } }
+
+  function vistaChat() {
+    try { return localStorage.getItem(CHIAVE_VISTA) === "chat"; } catch (e) { return false; }
+  }
+
+  function scegliVista(chat) {
+    try { localStorage.setItem(CHIAVE_VISTA, chat ? "chat" : "classica"); } catch (e) { /* resta per questa pagina */ }
+    document.documentElement.classList.toggle("essedi-chat", chat);
+    programma();
+  }
+
+  function mostraInterruttoreVista() {
+    // la riga delle schede della conversazione: quella il cui pannello contiene la cronologia
+    // (anche il pannello a destra può avere delle schede)
+    var liste = document.querySelectorAll('[role="tablist"]'), riga = null;
+    for (var j = 0; j < liste.length && !riga; j++) {
+      var r = liste[j].parentElement;
+      if (r && r.parentElement && r.parentElement.querySelector(".activity-timeline")) riga = r;
+    }
+    if (!riga) return;
+    var chat = document.documentElement.classList.contains("essedi-chat");
+    var box = document.getElementById(ID_VISTA);
+    if (!box || box.parentElement !== riga) {
+      if (box) box.remove();
+      box = document.createElement("div");
+      box.id = ID_VISTA;
+      box.className = "essedi-vista";
+      box.setAttribute("role", "group");
+      box.setAttribute("aria-label", "Vista della conversazione");
+      [["classica", "Classica"], ["chat", "Chat"]].forEach(function (v) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.setAttribute("data-vista", v[0]);
+        b.textContent = v[1];
+        b.addEventListener("click", function () { scegliVista(v[0] === "chat"); });
+        box.appendChild(b);
+      });
+      riga.appendChild(box);
+    }
+    var bottoni = box.querySelectorAll("button");
+    for (var i = 0; i < bottoni.length; i++) {
+      var premuto = (bottoni[i].getAttribute("data-vista") === "chat") === chat ? "true" : "false";
+      if (bottoni[i].getAttribute("aria-pressed") !== premuto) bottoni[i].setAttribute("aria-pressed", premuto);
+    }
+  }
+
+  function togliInterruttoreVista() {
+    var b = document.getElementById(ID_VISTA);
+    if (b) b.remove();
+    document.documentElement.classList.remove("essedi-chat");
+  }
+
+  function leggiOrari(numero, forza) {
+    var voce = orari[numero] || { stato: null };
+    if (forza && voce.stato === "pronto" && Date.now() - voce.quando < RIPROVA_MITTENTI) return;
+    if (voce.stato === "in corso") return;
+    if (voce.stato === "errore" && Date.now() - voce.quando < RIPROVA_ERRORE) return;
+    if (!forza && !serve(voce)) return;
+    orari[numero] = { stato: "in corso", quando: Date.now(), dati: voce.dati };
+    leggi("/api/method/frappe.desk.form.activity.get_activity_timeline?doctype=" +
+      encodeURIComponent("HD Ticket") + "&name=" + encodeURIComponent(numero) +
+      "&visible_types=" + encodeURIComponent(JSON.stringify(["email", "comment"])))
+      .then(function (risposta) {
+        var dati = {};
+        ((risposta && risposta.activities) || []).forEach(function (a) {
+          if (a && a.data && a.data.name && a.timestamp) dati[a.type + ":" + a.data.name] = String(a.timestamp);
+        });
+        orari[numero] = { stato: "pronto", quando: Date.now(), dati: dati };
+        programma();
+      })
+      .catch(function () {
+        orari[numero] = { stato: "errore", quando: Date.now(), dati: voce.dati };
+        setTimeout(programma, RIPROVA_ERRORE + 200);
+      });
+  }
+
+  // "2026-12-18 09:40:12" -> { giorno: "2026-12-18", ora: "09:40" }
+  function parti(ts) {
+    var m = /(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(ts || "");
+    return m ? { giorno: m[1] + "-" + m[2] + "-" + m[3], ora: m[4] + ":" + m[5], a: +m[1], me: +m[2], g: +m[3] } : null;
+  }
+
+  function nomeGiorno(p) {
+    var oggi = new Date();
+    var d = new Date(p.a, p.me - 1, p.g);
+    var diff = Math.round((new Date(oggi.getFullYear(), oggi.getMonth(), oggi.getDate()) - d) / 86400000);
+    if (diff === 0) return "Oggi";
+    if (diff === 1) return "Ieri";
+    var testo = GIORNI[d.getDay()] + " " + p.g + " " + MESI[p.me - 1];
+    if (p.a !== oggi.getFullYear()) testo += " " + p.a;
+    return testo.charAt(0).toUpperCase() + testo.slice(1);
+  }
+
+  function imposta(el, attributo, valore) {
+    if (valore === null) { if (el.hasAttribute(attributo)) el.removeAttribute(attributo); }
+    else if (el.getAttribute(attributo) !== valore) el.setAttribute(attributo, valore);
+  }
+
+  function segnaGiorniEOre(numero) {
+    var voce = orari[numero];
+    var righe = document.querySelectorAll(".activity-timeline .activity");
+    var prima = null, manca = false;
+    for (var i = 0; i < righe.length; i++) {
+      var riga = righe[i];
+      if (riga.style.display === "none" || riga.getAttribute("data-essedi-riga") === "inutile") continue;
+      var ts = null;
+      if (/^(email|comment):/.test(riga.id)) {
+        ts = voce && voce.dati ? voce.dati[riga.id] : null;
+        if (!ts) manca = true;
+      } else ts = riga.id; // cambi di stato: l'id contiene già data e ora
+      var p = parti(ts);
+      imposta(riga, "data-essedi-giorno", p && p.giorno !== prima ? nomeGiorno(p) : null);
+      if (p) prima = p.giorno;
+      var orario = riga.querySelector(".timeline-card span.whitespace-nowrap");
+      if (orario) imposta(orario, "data-essedi-ora", p ? p.ora : null);
+    }
+    if (manca) leggiOrari(numero, true);
+  }
+
+  function pulisciGiorniEOre() {
+    var segnati = document.querySelectorAll("[data-essedi-giorno], [data-essedi-ora]");
+    for (var i = 0; i < segnati.length; i++) {
+      segnati[i].removeAttribute("data-essedi-giorno");
+      segnati[i].removeAttribute("data-essedi-ora");
+    }
+  }
+
+  function vistaConversazione(numero) {
+    var chat = vistaChat();
+    document.documentElement.classList.toggle("essedi-chat", chat);
+    mostraInterruttoreVista();
+    if (chat) { leggiOrari(numero); segnaGiorniEOre(numero); }
+    else pulisciGiorniEOre();
+  }
+
+  /* ---------- Immagini dentro i messaggi ---------- */
+
+  // Una foto nel messaggio (per esempio una schermata) si confondeva con la pagina: ora ha
+  // una cornice e non esce dalla scheda. Il testo delle mail è in un riquadro separato
+  // (iframe dello stesso sito), quindi la regola si aggiunge anche lì dentro.
+  var ID_STILE_IMG = "essedi-stile-immagini";
+  var STILE_IMG = "img{max-width:100%;height:auto;border:1px solid #d9dde5;border-radius:8px;" +
+    "padding:2px;background:#fff;box-sizing:border-box}";
+
+  function cornicePerImmagini() {
+    var riquadri = document.querySelectorAll('.activity-timeline iframe[title="Email content"]');
+    for (var i = 0; i < riquadri.length; i++) {
+      var doc = null;
+      try { doc = riquadri[i].contentDocument; } catch (e) { doc = null; }
+      if (!doc || !doc.head || doc.getElementById(ID_STILE_IMG)) continue;
+      var s = doc.createElement("style");
+      s.id = ID_STILE_IMG;
+      s.textContent = STILE_IMG;
+      doc.head.appendChild(s);
+    }
+  }
+
   /* ---------- Risposte pronte: si parte da "Tutti" ---------- */
 
   // La finestra delle risposte pronte mostra all'inizio solo quelle personali (filtro
@@ -752,7 +925,9 @@
       mostraRichiesta(ticket[1]);
       segnaConversazione(ticket[1]);
       puliziaCronologia();
-    } else { fermaRichiesta(); togliFascia(); togliRichiesta(); }
+      vistaConversazione(ticket[1]);
+      cornicePerImmagini();
+    } else { fermaRichiesta(); togliFascia(); togliRichiesta(); togliInterruttoreVista(); }
     if (ELENCO_TECNICO.test(percorso)) mostraRicerca();
     else togliRicerca();
   }

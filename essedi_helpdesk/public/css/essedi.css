@@ -367,3 +367,126 @@ button.essedi-cerca-voce:focus-visible { box-shadow: inset 0 0 0 2px var(--outli
  * L'elenco del cliente si riconosce dalle larghezze delle colonne, come sopra.
  */
 div.grid[style*="5rem 22rem 11rem 8rem"] > :first-child { visibility: hidden; }
+
+/*
+ * Tecnici: interruttore «Classica / Chat» accanto alle schede Attività, Email, Commenti
+ * (essedi-tecnici.js). La scelta resta salvata nel browser del tecnico.
+ */
+.essedi-vista {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--outline-gray-2, #e2e2e2);
+  background: var(--surface-gray-2, #f3f3f3);
+}
+.essedi-vista button {
+  border: 0;
+  background: transparent;
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--ink-gray-5, #7c7c7c);
+  cursor: pointer;
+}
+.essedi-vista button[aria-pressed="true"] {
+  background: var(--surface-white, #fff);
+  color: var(--ink-gray-9, #171717);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.essedi-vista button:focus-visible { outline: 2px solid var(--outline-gray-4, #a5a5a5); }
+
+/* Immagini nei commenti interni: cornice e niente uscite dalla scheda (le mail: essedi-tecnici.js) */
+.timeline-card img { max-width: 100%; height: auto; border: 1px solid #d9dde5; border-radius: 8px; padding: 2px; background: #fff; }
+
+/*
+ * Tecnici, vista «Chat» (classe essedi-chat su html, solo nella pagina del ticket):
+ *  - messaggi del cliente a sinistra, risposte Essedi e note interne a destra;
+ *  - la colonna con la linea e le icone a sinistra sparisce;
+ *  - cambi di stato e assegnazioni come righe piccole al centro;
+ *  - prima del primo elemento di ogni giorno, il giorno (attributo data-essedi-giorno);
+ *  - al posto di «3 giorni fa», l'ora esatta (attributo data-essedi-ora; la data completa
+ *    resta nel suggerimento al passaggio del mouse);
+ *  - la riga «To:» e la linea sotto l'intestazione si nascondono (il mittente resta nel
+ *    suggerimento sul nome).
+ * Il ruolo di ogni messaggio viene da data-essedi (vedi sopra): una scheda senza ruolo
+ * resta a sinistra e bianca. Se Helpdesk cambia la cronologia, le regole smettono di agire
+ * e si torna alla vista classica.
+ */
+html.essedi-chat .activity-timeline .activity > div.grid { display: block; }
+html.essedi-chat .activity-timeline .activity > div.grid > div:first-child { display: none; }
+html.essedi-chat .activity-timeline .activity [data-type] { margin-bottom: 0.6rem; }
+
+/* fumetti */
+html.essedi-chat .activity-timeline [data-type="email"],
+html.essedi-chat .activity-timeline [data-type="comment"] { justify-content: flex-start; }
+html.essedi-chat .activity-timeline .activity:has(.timeline-card[data-essedi="tecnico"]) [data-type],
+html.essedi-chat .activity-timeline .activity:has(.timeline-card[data-essedi="nota"]) [data-type] { justify-content: flex-end; }
+html.essedi-chat .activity-timeline .timeline-card {
+  flex: 0 1 auto;
+  width: 78%;
+  border-radius: 16px 16px 16px 4px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+}
+html.essedi-chat .activity-timeline .timeline-card[data-essedi="tecnico"],
+html.essedi-chat .activity-timeline .timeline-card[data-essedi="nota"] { border-radius: 16px 16px 4px 16px; }
+html.essedi-chat .activity-timeline .timeline-card > hr { display: none; }
+html.essedi-chat .activity-timeline .timeline-card .text-p-sm.text-ink-gray-5 { display: none; }
+:root.essedi-chat:not([data-theme="dark"]) .activity-timeline .timeline-card[data-essedi="tecnico"] {
+  background: #e9eef8;
+  border-color: #d3dbea;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+}
+:root.essedi-chat:not([data-theme="dark"]) .activity-timeline .timeline-card[data-essedi="nota"] {
+  background: #fff8db;
+  border: 1px dashed #e6c95c;
+}
+:root.essedi-chat:not([data-theme="dark"]) .timeline-card[data-essedi="nota"] [data-essedi-ruolo]::after {
+  border-color: #e6c95c;
+  color: #6b5300;
+}
+:root.essedi-chat[data-theme="dark"] .activity-timeline .timeline-card[data-essedi="tecnico"] { background: #26304a; border-color: #34405e; }
+:root.essedi-chat[data-theme="dark"] .activity-timeline .timeline-card[data-essedi="nota"] { background: #3a3217; border: 1px dashed #6b5a22; }
+
+/* ora esatta al posto di «3 giorni fa» */
+html.essedi-chat .timeline-card span[data-essedi-ora] { font-size: 0 !important; }
+html.essedi-chat .timeline-card span[data-essedi-ora]::after {
+  content: attr(data-essedi-ora);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* cambi di stato e assegnazioni: righe piccole al centro */
+html.essedi-chat .activity-timeline [data-type="log"],
+html.essedi-chat .activity-timeline [data-type="version"] { justify-content: center; margin-bottom: 0.5rem; }
+html.essedi-chat .activity-timeline [data-type="log"] > *,
+html.essedi-chat .activity-timeline [data-type="version"] > * {
+  flex: 0 1 auto;
+  max-width: 85%;
+  padding: 2px 12px !important;
+  border-radius: 999px;
+  background: var(--surface-gray-2, #f0f0f0);
+}
+html.essedi-chat .activities > .activity:not([id^="email:"]):not([id^="comment:"]) { opacity: 1; }
+
+/* giorno, prima del primo elemento di ogni giorno */
+html.essedi-chat .activity-timeline .activity[data-essedi-giorno]::before {
+  content: attr(data-essedi-giorno);
+  display: table;
+  margin: 10px auto 12px;
+  padding: 2px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--outline-gray-2, #e2e2e2);
+  background: var(--surface-white, #fff);
+  color: var(--ink-gray-5, #7c7c7c);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+/* telefono: i fumetti usano quasi tutta la larghezza */
+@media (max-width: 640px) {
+  html.essedi-chat .activity-timeline .timeline-card { width: 92%; }
+}
