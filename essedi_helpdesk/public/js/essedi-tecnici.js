@@ -808,8 +808,9 @@
   // una cornice e non esce dalla scheda. Il testo delle mail è in un riquadro separato
   // (iframe dello stesso sito), quindi la regola si aggiunge anche lì dentro.
   var ID_STILE_IMG = "essedi-stile-immagini";
-  var STILE_IMG = "img{max-width:100%;height:auto;border:1px solid #d9dde5;border-radius:8px;" +
-    "padding:2px;background:#fff;box-sizing:border-box}";
+  // !important: il riquadro della mail ha già le sue regole per le immagini
+  var STILE_IMG = "img{max-width:100%!important;height:auto!important;border:1px solid #d9dde5!important;border-radius:8px!important;" +
+    "padding:2px!important;background:#fff!important;box-sizing:border-box!important}";
 
   function cornicePerImmagini() {
     var riquadri = document.querySelectorAll(".activity-timeline iframe");
