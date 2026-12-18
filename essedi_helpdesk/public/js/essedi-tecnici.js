@@ -646,6 +646,9 @@
   var MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio",
     "agosto", "settembre", "ottobre", "novembre", "dicembre"];
   var GIORNI = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
+  // gli stessi tipi che legge Helpdesk per la cronologia del ticket (TicketTimeline.vue)
+  var TIPI_CRONOLOGIA = ["email", "comment", "log",
+    { version: ["status", "priority", "agent_group", "ticket_type", "sla"] }];
   var orari = {}; // numero ticket -> { stato, quando, dati: { "email:codice": "2026-12-18 09:40:00" } }
 
   function vistaChat() {
@@ -663,8 +666,12 @@
     // (anche il pannello a destra può avere delle schede)
     var liste = document.querySelectorAll('[role="tablist"]'), riga = null;
     for (var j = 0; j < liste.length && !riga; j++) {
-      var r = liste[j].parentElement;
-      if (r && r.parentElement && r.parentElement.querySelector(".activity-timeline")) riga = r;
+      // si sale dalle schede finché il contenitore successivo non contiene la cronologia:
+      // l'elemento a cui ci si ferma è la riga delle schede
+      var r = liste[j];
+      while (r.parentElement && r.parentElement !== document.body &&
+        !r.parentElement.querySelector(".activity-timeline")) r = r.parentElement;
+      if (r.parentElement && r.parentElement !== document.body) riga = r;
     }
     if (!riga) return;
     var chat = document.documentElement.classList.contains("essedi-chat");
@@ -701,20 +708,30 @@
 
   function leggiOrari(numero, forza) {
     var voce = orari[numero] || { stato: null };
-    if (forza && voce.stato === "pronto" && Date.now() - voce.quando < RIPROVA_MITTENTI) return;
+    if (forza && voce.stato === "pronto") {
+      // rilettura al massimo ogni RIPROVA_MITTENTI: se è troppo presto, si rilegge allo scadere
+      var attesa = RIPROVA_MITTENTI - (Date.now() - voce.quando);
+      if (attesa > 0) {
+        if (!voce.ricontrollo) {
+          voce.ricontrollo = setTimeout(function () { voce.ricontrollo = null; leggiOrari(numero, true); }, attesa + 50);
+        }
+        return;
+      }
+    }
     if (voce.stato === "in corso") return;
     if (voce.stato === "errore" && Date.now() - voce.quando < RIPROVA_ERRORE) return;
     if (!forza && !serve(voce)) return;
-    orari[numero] = { stato: "in corso", quando: Date.now(), dati: voce.dati };
+    orari[numero] = { stato: "in corso", quando: Date.now(), dati: voce.dati, cercati: voce.cercati };
     leggi("/api/method/frappe.desk.form.activity.get_activity_timeline?doctype=" +
       encodeURIComponent("HD Ticket") + "&name=" + encodeURIComponent(numero) +
-      "&visible_types=" + encodeURIComponent(JSON.stringify(["email", "comment"])))
+      "&visible_types=" + encodeURIComponent(JSON.stringify(TIPI_CRONOLOGIA)))
       .then(function (risposta) {
+        // ogni elemento ha "key", lo stesso valore dell'id della riga nella pagina
         var dati = {};
         ((risposta && risposta.activities) || []).forEach(function (a) {
-          if (a && a.data && a.data.name && a.timestamp) dati[a.type + ":" + a.data.name] = String(a.timestamp);
+          if (a && a.key && a.timestamp) dati[a.key] = String(a.timestamp);
         });
-        orari[numero] = { stato: "pronto", quando: Date.now(), dati: dati };
+        orari[numero] = { stato: "pronto", quando: Date.now(), dati: dati, cercati: voce.cercati || {} };
         programma();
       })
       .catch(function () {
@@ -753,10 +770,13 @@
       var riga = righe[i];
       if (riga.style.display === "none" || riga.getAttribute("data-essedi-riga") === "inutile") continue;
       var ts = null;
-      if (/^(email|comment):/.test(riga.id)) {
-        ts = voce && voce.dati ? voce.dati[riga.id] : null;
-        if (!ts) manca = true;
-      } else ts = riga.id; // cambi di stato: l'id contiene già data e ora
+      ts = voce && voce.dati ? voce.dati[riga.id] : null;
+      // riga nuova: si rilegge una volta; se dopo la rilettura manca ancora (per esempio una
+      // mail più vecchia caricata dopo), la riga resta senza giorno e senza ora
+      if (!ts && riga.id && voce && voce.stato === "pronto") {
+        voce.cercati = voce.cercati || {};
+        if (!voce.cercati[riga.id]) { voce.cercati[riga.id] = true; manca = true; }
+      }
       var p = parti(ts);
       imposta(riga, "data-essedi-giorno", p && p.giorno !== prima ? nomeGiorno(p) : null);
       if (p) prima = p.giorno;
@@ -792,7 +812,7 @@
     "padding:2px;background:#fff;box-sizing:border-box}";
 
   function cornicePerImmagini() {
-    var riquadri = document.querySelectorAll('.activity-timeline iframe[title="Email content"]');
+    var riquadri = document.querySelectorAll(".activity-timeline iframe");
     for (var i = 0; i < riquadri.length; i++) {
       var doc = null;
       try { doc = riquadri[i].contentDocument; } catch (e) { doc = null; }
