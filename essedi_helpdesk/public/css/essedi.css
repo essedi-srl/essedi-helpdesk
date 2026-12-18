@@ -521,18 +521,18 @@ html.essedi-chat .activity-timeline .activity[data-essedi-giorno]::before {
 [data-essedi-colore] span { color: inherit !important; }
 [data-essedi-colore] svg { color: var(--essedi-testo) !important; }
 button[data-essedi-colore] { height: 28px; }
-[data-essedi-colore="blu"]     { --essedi-fondo: #e8effd; --essedi-testo: #2f5bd3; }
-[data-essedi-colore="arancio"] { --essedi-fondo: #fff1e0; --essedi-testo: #a8590b; }
-[data-essedi-colore="viola"]   { --essedi-fondo: #f1ecfd; --essedi-testo: #6b3fc4; }
-[data-essedi-colore="verde"]   { --essedi-fondo: #e4f6ec; --essedi-testo: #1b7f4c; }
-[data-essedi-colore="rosso"]   { --essedi-fondo: #fdecef; --essedi-testo: #b4234a; }
-[data-essedi-colore="grigio"]  { --essedi-fondo: #eef0f3; --essedi-testo: #59606e; }
-[data-theme="dark"] [data-essedi-colore="blu"]     { --essedi-fondo: rgba(79, 124, 255, 0.18); --essedi-testo: #a9c0ff; }
-[data-theme="dark"] [data-essedi-colore="arancio"] { --essedi-fondo: rgba(245, 158, 11, 0.18); --essedi-testo: #f7c27a; }
-[data-theme="dark"] [data-essedi-colore="viola"]   { --essedi-fondo: rgba(139, 92, 246, 0.2);  --essedi-testo: #c9b5ff; }
-[data-theme="dark"] [data-essedi-colore="verde"]   { --essedi-fondo: rgba(34, 197, 94, 0.18);  --essedi-testo: #8fe3b0; }
-[data-theme="dark"] [data-essedi-colore="rosso"]   { --essedi-fondo: rgba(228, 47, 92, 0.2);   --essedi-testo: #f7a3b8; }
-[data-theme="dark"] [data-essedi-colore="grigio"]  { --essedi-fondo: rgba(255, 255, 255, 0.08); --essedi-testo: #c4c8d1; }
+[data-essedi-colore="blu"], [data-essedi-campo="blu"] { --essedi-fondo: #e8effd; --essedi-testo: #2f5bd3; }
+[data-essedi-colore="arancio"], [data-essedi-campo="arancio"] { --essedi-fondo: #fff1e0; --essedi-testo: #a8590b; }
+[data-essedi-colore="viola"], [data-essedi-campo="viola"] { --essedi-fondo: #f1ecfd; --essedi-testo: #6b3fc4; }
+[data-essedi-colore="verde"], [data-essedi-campo="verde"] { --essedi-fondo: #e4f6ec; --essedi-testo: #1b7f4c; }
+[data-essedi-colore="rosso"], [data-essedi-campo="rosso"] { --essedi-fondo: #fdecef; --essedi-testo: #b4234a; }
+[data-essedi-colore="grigio"], [data-essedi-campo="grigio"] { --essedi-fondo: #eef0f3; --essedi-testo: #59606e; }
+[data-theme="dark"] [data-essedi-colore="blu"], [data-theme="dark"] [data-essedi-campo="blu"] { --essedi-fondo: rgba(79, 124, 255, 0.18); --essedi-testo: #a9c0ff; }
+[data-theme="dark"] [data-essedi-colore="arancio"], [data-theme="dark"] [data-essedi-campo="arancio"] { --essedi-fondo: rgba(245, 158, 11, 0.18); --essedi-testo: #f7c27a; }
+[data-theme="dark"] [data-essedi-colore="viola"], [data-theme="dark"] [data-essedi-campo="viola"] { --essedi-fondo: rgba(139, 92, 246, 0.2);  --essedi-testo: #c9b5ff; }
+[data-theme="dark"] [data-essedi-colore="verde"], [data-theme="dark"] [data-essedi-campo="verde"] { --essedi-fondo: rgba(34, 197, 94, 0.18);  --essedi-testo: #8fe3b0; }
+[data-theme="dark"] [data-essedi-colore="rosso"], [data-theme="dark"] [data-essedi-campo="rosso"] { --essedi-fondo: rgba(228, 47, 92, 0.2);   --essedi-testo: #f7a3b8; }
+[data-theme="dark"] [data-essedi-colore="grigio"], [data-theme="dark"] [data-essedi-campo="grigio"] { --essedi-fondo: rgba(255, 255, 255, 0.08); --essedi-testo: #c4c8d1; }
 /* «Tocca a noi»: anche la parola in grassetto */
 [data-essedi-colore="rosso"] { font-weight: 600; }
 
@@ -557,3 +557,14 @@ nav button[data-essedi-icona="blu"]     { --essedi-icona: #2f5bd3; }
 nav button[data-essedi-icona="viola"]   { --essedi-icona: #7c4ddb; }
 nav button[data-essedi-icona="verde"]   { --essedi-icona: #1f9d5c; }
 nav button[data-essedi-icona="grigio"]  { --essedi-icona: #7a8191; }
+
+/* Pagina del ticket: la priorità è un campo modificabile, quindi resta un campo (non
+   un'etichetta): prende solo il fondo e il testo del suo colore. */
+[data-essedi-campo] {
+  background: var(--essedi-fondo) !important;
+}
+[data-essedi-campo] input,
+[data-essedi-campo] svg {
+  color: var(--essedi-testo) !important;
+  font-weight: 500;
+}

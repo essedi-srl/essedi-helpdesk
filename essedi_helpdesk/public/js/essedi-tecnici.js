@@ -890,8 +890,10 @@
       var valore = etichette[j].nextElementSibling;
       if (!valore) continue;
       if (nome === "Priorità") {
-        var voce = valore.querySelector('[data-slot="trigger"]');
-        coloraVoce(voce, voce ? COLORI_PRIORITA[voce.textContent.trim()] : null);
+        // È un campo modificabile: il valore è nella casella di testo
+        var campo = valore.querySelector('[data-slot="trigger"]');
+        var casella = campo && campo.querySelector("input");
+        if (campo) imposta(campo, "data-essedi-campo", casella ? COLORI_PRIORITA[casella.value.trim()] || null : null);
       } else if (nome === "Prima risposta" || nome === "Risoluzione") {
         var sla = valore.querySelector("span.truncate");
         coloraVoce(sla, sla ? coloreSla(sla.textContent.trim()) : null);
